@@ -1,0 +1,33 @@
+# --- Real data: never commit (licensed + large). See README "Real data checklist".
+data/raw/*
+!data/raw/.gitkeep
+
+# Generated artifacts
+data/parquet/
+*.duckdb
+*.duckdb.wal
+reports/
+
+# Secrets / local env
+.env
+.env.*
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+~$*
+
+# Claude Code local config (machine-specific paths)
+.claude/

@@ -1,0 +1,1027 @@
+source,source_row_number,source_native_id,company_name,true_deal_id,true_company_id,true_round,expected_included,expected_drop_reason,case_tags
+block,1,,Bryora Network,TD0049,TC0022,pre-seed,True,,cross_source;missing_website
+block,2,,Elya Wallet Protocol,TD0673,TC0282,pre-seed,True,,missing_round;multi_round;name_collision
+block,3,,Orbex Chain Labs,TD0393,TC0167,seed,True,,multi_round;name_variant
+block,4,,Iriara Foundation,TD0237,TC0103,seed,True,,multi_round
+block,5,,Ionix Network,TD0228,TC0098,series A,True,,cross_source;multi_round;name_variant
+block,6,,Nyxon,TD0372,TC0158,series D+,True,,cross_source;missing_website;multi_round
+block,7,,Aurith Network,TD0019,TC0009,extension,True,,extension;multi_round
+block,8,,Umbos Labs,TD0542,TC0228,debt,True,,multi_round
+block,9,,Vesum Technologies,TD0577,TC0242,series D+,True,,close_rounds;multi_round
+block,10,,Belica Swap Technologies,TD0035,TC0016,series C,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,11,,Uraeon Network,TD0547,TC0230,seed,True,,cross_source;multi_round
+block,12,,Cynova Pay Labs,TD0077,TC0035,series B,True,,multi_round;name_variant
+block,13,,Gryyn Labs,TD0185,TC0082,pre-seed,False,below_threshold,multi_round;sub_1m
+block,14,,Pyxium Markets Protocol,TD0448,TC0186,series A,True,,missing_website;multi_round
+block,15,,Polith Labs,TD0430,TC0178,series A,True,,close_rounds;cross_source;date_gap_20_60;missing_website;multi_round
+block,16,,Quais Network,TD0454,TC0190,seed,True,,cross_source;date_gap_20_60;multi_round
+block,17,,Delica Wallet Labs,TD0083,TC0037,extension,True,,cross_source;extension;multi_round;name_variant
+block,18,,Belica Swap,TD0032,TC0016,seed,True,,amount_mismatch;close_rounds;cross_source;date_gap_20_60;multi_round
+block,19,,Yonos Foundation,TD0633,TC0264,series B,True,,cross_source;date_gap_20_60;has_extension;multi_round;name_variant
+block,20,,Nyxex,TD0361,TC0155,seed,True,,cross_source;date_gap_20_60;missing_round;multi_round
+block,21,,Nyxa Foundation,TD0353,TC0153,seed,True,,close_rounds;cross_source;missing_round;multi_round;name_variant
+block,22,,Jovos Foundation,TD0257,TC0113,series A,True,,close_rounds;cross_source;missing_website;multi_round
+block,23,,Delith Protocol,TD0090,TC0039,series A,True,,cross_source;multi_round
+block,24,,Pyxium Markets Protocol,TD0447,TC0186,debt,True,,multi_round;within_source_dup
+block,25,,Nyxon,TD0369,TC0158,series B,True,,close_rounds;cross_source;date_gap_20_60;has_extension;multi_round
+block,26,,Vesyn DAO,TD0578,TC0243,series A,True,,missing_website;multi_round;name_variant
+block,27,,Cora Technologies,TD0051,TC0024,seed,True,,cross_source;date_gap_20_60;missing_website
+block,28,,Vesix Wallet,TD0566,TC0239,series B,True,,cross_source;date_gap_20_60;multi_round
+block,29,,Tesara Network,TD0530,TC0224,series A,True,,multi_round
+block,30,,Gryova,TD0184,TC0081,seed,True,,missing_round
+block,31,,Vexum Swap,TD0592,TC0248,series C,True,,cross_source;multi_round
+block,32,,Pyxium Markets Protocol,TD0446,TC0186,seed,True,,cross_source;multi_round
+block,33,,Zanex Technologies,TD0637,TC0266,M&A,True,,multi_round
+block,34,,Delara Foundation,TD0079,TC0036,series A,True,,cross_source;multi_round
+block,35,,Lyrica Foundation,TD0316,TC0135,series B,True,,amount_mismatch;close_rounds;cross_source;multi_round
+block,36,,Fenis DAO,TD0151,TC0066,series A,True,,missing_website;multi_round
+block,37,,Nyxum Labs,TD0374,TC0160,seed,True,,cross_source;date_gap_20_60;multi_round
+block,38,,Draeon Technologies,TD0107,TC0046,pre-seed,True,,cross_source;missing_website;name_variant
+block,39,,Draara Wallet Labs,TD0102,TC0044,seed,True,,cross_source;date_gap_20_60;multi_round
+block,40,,Fyrica Wallet Foundation,TD0160,TC0070,series B,True,,close_rounds;cross_source;date_gap_20_60;multi_round
+block,41,,Hexos Labs,TD0209,TC0091,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant;within_source_dup
+block,42,,Corar Labs,TD0054,TC0025,series B,True,,amount_mismatch;close_rounds;cross_source;multi_round
+block,43,,sylyn.app,TD0519,TC0217,series A,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round;name_variant
+block,44,,Cynos Network,TD0072,TC0034,seed,True,,cross_source;multi_round;name_variant
+block,45,,Kaia Finance,TD0262,TC0115,series B,True,,cross_source;has_extension;missing_round;multi_round
+block,46,,Vexara Network,TD0585,TC0245,debt,True,,close_rounds;cross_source;multi_round
+block,47,,Orbova Protocol,TD0411,TC0173,pre-seed,True,,multi_round;name_variant
+block,48,,Novia Protocol,TD0345,TC0146,series A,True,,multi_round;name_variant
+block,49,,Rhyent DAO,TD0476,TC0197,series A,True,,cross_source;missing_website;multi_round
+block,50,,Rhyent DAO,TD0477,TC0197,M&A,True,,missing_round;multi_round
+block,51,,uraova.io,TD0555,TC0233,strategic,True,,cross_source;missing_website;multi_round;name_variant
+block,52,,Delix Wallet Network,TD0093,TC0040,series A,True,,multi_round
+block,53,,Vexos Foundation,TD0587,TC0247,pre-seed,True,,cross_source;multi_round
+block,54,,Delith Protocol,TD0089,TC0039,seed,True,,missing_round;multi_round
+block,55,,Iriex Technologies,TD0239,TC0104,series A,True,,amount_mismatch;cross_source;name_variant
+block,56,,Ionis Foundation,TD0226,TC0097,series A,True,,close_rounds;multi_round
+block,57,,Draix DAO,TD0111,TC0048,seed,True,,cross_source;date_gap_20_60;multi_round
+block,58,,Veson Wallet Labs,TD0568,TC0240,pre-seed,False,below_threshold,cross_source;sub_1m
+block,59,,Polis Network,TD0422,TC0177,extension,True,,extension;multi_round
+block,60,,Ionara DAO,TD0218,TC0094,seed,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round;within_source_dup
+block,61,,Arcia Protocol,TD0005,TC0003,series A,True,,cross_source
+block,62,,Ionix,TD0229,TC0098,series B,True,,cross_source;multi_round
+block,63,,Arcova,TD0012,TC0007,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;within_source_dup
+block,64,,Obeora Foundation,TD0382,TC0163,series A,True,,close_rounds;cross_source;date_gap_20_60;multi_round
+block,65,,Sylum,TD0518,TC0216,seed,True,,cross_source;date_gap_20_60
+block,66,,Obeon DAO,TD0379,TC0162,seed,True,,multi_round;name_variant
+block,67,,Xelith DAO,TD0612,TC0257,pre-seed,False,below_threshold,name_variant;sub_1m
+block,68,,Polis Network,TD0425,TC0177,series C,True,,cross_source;date_gap_20_60;multi_round
+block,69,,Rhyix,TD0480,TC0199,seed,False,below_threshold,missing_website;multi_round;sub_1m
+block,70,,Delica Wallet Foundation,TD0082,TC0037,series A,True,,cross_source;date_gap_20_60;has_extension;multi_round
+block,71,,Solium DAO,TD0497,TC0205,token sale,True,,cross_source;date_gap_20_60;multi_round
+block,72,,Fyria Labs,TD0156,TC0069,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,73,,Quaova Protocol,TD0464,TC0192,token sale,True,,multi_round;name_collision;within_source_dup
+block,74,,Solex Technologies,TD0495,TC0204,series B,True,,cross_source;multi_round;name_variant
+block,75,,Talis Finance,TD0525,TC0219,seed,True,,
+block,76,,Kaieon Technologies,TD0272,TC0117,series B,True,,cross_source;multi_round;name_variant
+block,77,,Sylica Foundation,TD0507,TC0211,pre-seed,True,,missing_website;multi_round;name_variant
+block,78,,umbos.xyz,TD0539,TC0228,pre-seed,True,,close_rounds;cross_source;missing_website;multi_round;name_variant
+block,79,,Hala,TD0190,TC0083,series A,True,,cross_source;date_gap_20_60;multi_round
+block,80,,Obeora Protocol,TD0383,TC0163,series B,True,,close_rounds;cross_source;multi_round;name_variant
+block,81,,Fyrex Network,TD0155,TC0068,series B,True,,multi_round;name_variant
+block,82,,Hexos Network,TD0210,TC0091,series A,True,,multi_round
+block,83,,Galum Chain Protocol,TD0173,TC0076,token sale,True,,multi_round
+block,84,,Eona DAO,TD0130,TC0056,extension,True,,cross_source;date_gap_20_60;extension;multi_round;name_variant
+block,85,,Hexyn DAO,TD0213,TC0092,series B,True,,has_extension;multi_round;name_variant
+block,86,,Eonum,TD0141,TC0062,pre-seed,True,,cross_source;date_gap_20_60;multi_round
+block,87,,Yonos DAO,TD0631,TC0264,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round
+block,88,,Halos Protocol,TD0193,TC0085,series A,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,89,,Kaiith Foundation,TD0277,TC0120,series A,True,,amount_mismatch;cross_source;multi_round
+block,90,,Jovium Labs,TD0255,TC0112,series A,True,,cross_source;has_extension;multi_round
+block,91,,Novova Finance,TD0350,TC0151,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,92,,Gryia Protocol,TD0178,TC0078,series C,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round
+block,93,,Draora Technologies,TD0113,TC0049,pre-seed,False,below_threshold,cross_source;date_gap_20_60;sub_1m
+block,94,,Jovex Markets Protocol,TD0254,TC0111,seed,True,,cross_source
+block,95,,Polara DAO,TD0416,TC0174,series B,False,missing_amount,cross_source;date_gap_20_60;missing_amount;missing_website;multi_round;name_variant
+block,96,,Delith Finance,TD0091,TC0039,series B,False,missing_amount,amount_mismatch;cross_source;date_gap_20_60;missing_amount;missing_round;multi_round;name_variant
+block,97,,Hexent Foundation,TD0200,TC0088,series A,True,,missing_website;multi_round
+block,98,,Cynova Pay,TD0075,TC0035,series A,True,,cross_source;date_gap_20_60;has_extension;multi_round
+block,99,,Auron Labs,TD0022,TC0011,series B,True,,cross_source;date_gap_20_60;multi_round
+block,100,,Delora Finance,TD0096,TC0041,pre-seed,True,,cross_source;multi_round
+block,101,,Zanyn Exchange Finance,TD0650,TC0271,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round
+block,102,,lumos.io,TD0305,TC0132,seed,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round;name_variant
+block,103,,Aurica Foundation,TD0016,TC0008,series B,True,,multi_round;name_variant
+block,104,,Gryia Protocol,TD0176,TC0078,series A,True,,cross_source;date_gap_20_60;multi_round
+block,105,,Vexum Swap DAO,TD0590,TC0248,series A,True,,multi_round;name_variant
+block,106,,Uraeon Network,TD0548,TC0230,series A,True,,has_extension;missing_round;multi_round
+block,107,,Nyxis Protocol,TD0366,TC0156,series B,True,,cross_source;multi_round
+block,108,,Orbica Labs,TD0400,TC0168,series B,True,,multi_round;name_variant
+block,109,,Talara,TD0521,TC0218,seed,True,,cross_source;date_gap_20_60;multi_round
+block,110,,Gryyn Labs,TD0187,TC0082,M&A,True,,cross_source;date_gap_20_60;multi_round;within_source_dup
+block,111,,Yonon DAO,TD0622,TC0262,series A,True,,close_rounds;cross_source;date_gap_20_60;has_extension;multi_round;name_variant
+block,112,,Belium Finance,TD0039,TC0018,series A,True,,cross_source;date_gap_20_60;multi_round
+block,113,,Quaum Technologies,TD0466,TC0193,seed,True,,cross_source;date_gap_20_60;missing_round;missing_website
+block,114,,Vesora Foundation,TD0571,TC0241,extension,True,,cross_source;extension;multi_round;name_variant
+block,115,,Kelica Markets Finance,TD0295,TC0127,series B,True,,cross_source;date_gap_20_60;multi_round
+block,116,,Novis Markets Finance,TD0346,TC0147,series A,True,,
+block,117,,Eonex Foundation,TD0135,TC0058,extension,True,,cross_source;date_gap_20_60;extension;multi_round
+block,118,,Delith Protocol,TD0092,TC0039,series C,True,,amount_mismatch;cross_source;multi_round
+block,119,,Kelent Network,TD0290,TC0126,series A,True,,multi_round
+block,120,,Draar,TD0100,TC0043,series A,True,,close_rounds;missing_website;multi_round
+block,121,,Belith Markets Technologies,TD0037,TC0017,seed,True,,multi_round;name_variant
+block,122,,Quaar Foundation,TD0451,TC0188,seed,False,below_threshold,cross_source;date_gap_20_60;multi_round;name_variant;sub_1m
+block,123,,Galis Network,TD0171,TC0075,series B,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,124,,Irion,TD0244,TC0108,seed,True,,multi_round
+block,125,,hexyn.com,TD0216,TC0092,extension,True,,cross_source;date_gap_20_60;extension;multi_round;name_variant
+block,126,,Sylova Network,TD0517,TC0215,series A,True,,cross_source;multi_round
+block,127,,Bryium Finance,TD0045,TC0021,series B,True,,cross_source;missing_website;multi_round
+block,128,,Eonex Foundation,TD0134,TC0058,series A,True,,has_extension;multi_round;within_source_dup
+block,129,,Arceon Markets,TD0001,TC0001,seed,False,below_threshold,cross_source;missing_website;multi_round;sub_1m
+block,130,,Rhyon Protocol,TD0485,TC0200,token sale,True,,cross_source;missing_round;multi_round
+block,131,,Sylica,TD0508,TC0211,seed,True,,cross_source;multi_round
+block,132,,Elyar Markets,TD0124,TC0052,series C,True,,amount_mismatch;cross_source;multi_round
+block,133,,Sylis Network,TD0511,TC0212,series A,True,,cross_source;date_gap_20_60;has_extension;multi_round
+block,134,,Monia Foundation,TD0330,TC0140,series C,True,,cross_source;has_extension;multi_round
+block,135,,Eonith Foundation,TD0138,TC0059,seed,True,,cross_source;date_gap_20_60;multi_round;within_source_dup
+block,136,,Lyrica Network,TD0313,TC0135,seed,True,,multi_round;name_variant
+block,137,,Vesica Technologies,TD0562,TC0237,seed,False,below_threshold,multi_round;name_variant;sub_1m
+block,138,,ionova.org,TD0234,TC0100,series A,True,,missing_round;multi_round;name_variant
+block,139,,Pyxis Swap Finance,TD0445,TC0185,series A,True,,cross_source;date_gap_20_60;multi_round;within_source_dup
+block,140,,Draar,TD0101,TC0043,debt,True,,multi_round
+block,141,,Belith Markets Network,TD0036,TC0017,pre-seed,True,,multi_round;name_variant
+block,142,,Arcora Protocol,TD0009,TC0006,seed,True,,close_rounds;multi_round
+block,143,,Vesum Technologies,TD0574,TC0242,series A,True,,cross_source;multi_round
+block,144,,Draum DAO,TD0118,TC0050,series C,True,,multi_round
+block,145,,Rhyium DAO,TD0478,TC0198,series A,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,146,,Belex Labs,TD0030,TC0015,extension,True,,cross_source;date_gap_20_60;extension;missing_website;multi_round
+block,147,,Delica Wallet Foundation,TD0085,TC0037,extension,True,,extension;multi_round
+block,148,,Umbos Labs,TD0541,TC0228,series A,True,,cross_source;multi_round
+block,149,,Sylos Technologies,TD0515,TC0214,series A,True,,amount_mismatch;cross_source
+block,150,,Kaieon DAO,TD0270,TC0117,seed,True,,amount_mismatch;cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+block,151,,Zerora Wallet Finance,TD0663,TC0278,M&A,True,,multi_round;within_source_dup
+block,152,,Draara Wallet Labs,TD0105,TC0044,series B,True,,multi_round
+block,153,,Rhyon Protocol,TD0484,TC0200,token sale,True,,close_rounds;cross_source;missing_website;multi_round
+block,154,,Fena Foundation,TD0148,TC0064,seed,True,,multi_round;name_variant
+block,155,,Quaix DAO,TD0458,TC0191,series A,True,,missing_website;multi_round;name_variant
+block,156,,Sylia DAO,TD0505,TC0210,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,157,,Drais Foundation,TD0110,TC0047,series B,True,,missing_website;multi_round
+block,158,,Lumum Network,TD0308,TC0133,debt,True,,cross_source;date_gap_20_60;multi_round
+block,159,,Orbara DAO,TD0392,TC0166,series B,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,160,,Vesica,TD0563,TC0237,token sale,True,,multi_round
+block,161,,Galara Labs,TD0164,TC0073,seed,True,,cross_source
+block,162,,zanora.xyz,TD0647,TC0269,series B,True,,close_rounds;cross_source;has_extension;missing_round;multi_round;name_variant
+block,163,,Galent Network,TD0166,TC0074,debt,True,,cross_source;date_gap_20_60;multi_round
+block,164,,Wynum Foundation,TD0606,TC0254,seed,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round;within_source_dup
+block,165,,Kaiara Pay Protocol,TD0266,TC0116,seed,True,,missing_website;multi_round
+block,166,,Ravova Foundation,TD0473,TC0195,series D+,True,,cross_source;multi_round
+block,167,,Fenon Foundation,TD0153,TC0067,pre-seed,False,below_threshold,cross_source;date_gap_20_60;sub_1m
+block,168,,Wynum Finance,TD0608,TC0254,series B,True,,cross_source;date_gap_20_60;missing_round;multi_round
+block,169,,Kaiyn Finance,TD0285,TC0124,seed,False,below_threshold,multi_round;sub_1m
+block,170,,Novos Exchange DAO,TD0349,TC0150,seed,False,below_threshold,amount_mismatch;cross_source;sub_1m
+block,171,,Yonos DAO,TD0630,TC0264,pre-seed,True,,cross_source;multi_round
+block,172,,Corara Foundation,TD0056,TC0026,seed,True,,cross_source;date_gap_20_60
+block,173,,Talara Finance,TD0522,TC0218,series A,True,,has_extension;missing_round;multi_round;name_variant
+block,174,,Hexent Protocol,TD0201,TC0088,series B,True,,amount_mismatch;cross_source;has_extension;multi_round;name_variant
+block,175,,Xelum Protocol,TD0614,TC0258,series A,True,,cross_source;date_gap_20_60;missing_website;multi_round
+block,176,,Polent,TD0417,TC0175,seed,True,,cross_source;multi_round
+block,177,,sylora.io,TD0514,TC0213,series A,True,,cross_source;multi_round;name_variant
+block,178,,Zanium Foundation,TD0641,TC0267,series A,True,,multi_round
+block,179,,Cynara Labs,TD0066,TC0030,seed,False,below_threshold,cross_source;date_gap_20_60;missing_round;multi_round;sub_1m
+block,180,,Jovent,TD0253,TC0110,extension,True,,cross_source;date_gap_20_60;extension;multi_round
+block,181,,Polis Network,TD0424,TC0177,extension,True,,cross_source;extension;multi_round
+block,182,,Cynium Protocol,TD0071,TC0033,seed,True,,name_variant;within_source_dup
+block,183,,Galis Technologies,TD0169,TC0075,series A,True,,cross_source;multi_round
+block,184,,arcis.fi,TD0006,TC0004,series A,True,,cross_source;multi_round;name_variant
+block,185,,Zanora Foundation,TD0643,TC0269,pre-seed,True,,multi_round
+block,186,,Hexica Finance,TD0203,TC0089,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,187,,Nyxex,TD0362,TC0155,series A,True,,cross_source;multi_round
+block,188,,Rhyyn Technologies,TD0490,TC0203,seed,True,,cross_source;date_gap_20_60;multi_round
+block,189,,Uraova Network,TD0554,TC0233,seed,True,,missing_round;multi_round
+block,190,,Cynium Protocol,TD0071,TC0033,seed,True,,name_variant;within_source_dup
+block,191,,Cynara Labs,TD0068,TC0030,series B,True,,close_rounds;cross_source;date_gap_20_60;missing_website;multi_round
+block,192,,Yonix Network,TD0621,TC0261,extension,True,,cross_source;extension;multi_round
+block,193,,Vesyn Labs,TD0581,TC0243,series D+,True,,cross_source;missing_website;multi_round
+block,194,,Fenis DAO,TD0150,TC0066,seed,True,,cross_source;multi_round
+block,195,,Arcova Finance,TD0013,TC0007,series A,True,,has_extension;multi_round;name_variant
+block,196,,Rhyon Protocol,TD0482,TC0200,series A,True,,cross_source;date_gap_20_60;multi_round
+block,197,,Eonex Labs,TD0134,TC0058,series A,True,,has_extension;multi_round;within_source_dup
+block,198,,Nyxum Foundation,TD0375,TC0160,series A,True,,cross_source;multi_round;name_variant
+block,199,,Vesum Technologies,TD0575,TC0242,series B,True,,cross_source;date_gap_20_60;multi_round
+block,200,,Halia Protocol,TD0191,TC0084,pre-seed,True,,cross_source
+block,201,,Aurova Foundation,TD0027,TC0013,extension,True,,extension;multi_round
+block,202,,kaiium.com,TD0281,TC0121,series C,False,missing_amount,close_rounds;cross_source;missing_amount;multi_round;name_variant
+block,203,,Rhyyn Technologies,TD0492,TC0203,series B,True,,cross_source;date_gap_20_60;has_extension;missing_round;multi_round
+block,204,,Kaieon Protocol,TD0271,TC0117,series A,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+block,205,,Obeon Finance,TD0378,TC0162,pre-seed,True,,cross_source;multi_round
+block,206,,Polex,TD0420,TC0176,seed,True,,amount_mismatch;cross_source
+block,207,,ionos.com,TD0232,TC0099,series A,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+block,208,,Quaix,TD0457,TC0191,seed,True,,cross_source;date_gap_20_60;multi_round
+block,209,,Aurora Network,TD0023,TC0012,series A,True,,name_variant
+block,210,,Polara Foundation,TD0415,TC0174,extension,True,,cross_source;date_gap_20_60;extension;multi_round
+block,211,,Mona,TD0327,TC0139,seed,True,,cross_source;date_gap_20_60;multi_round
+block,212,,Pyxeon,TD0441,TC0183,series A,True,,cross_source;multi_round
+block,213,,Quaix,TD0459,TC0191,series B,True,,cross_source;missing_website;multi_round
+block,214,,Uraum Network,TD0558,TC0234,series B,False,missing_amount,cross_source;date_gap_20_60;missing_amount;multi_round
+block,215,,Zanium Foundation,TD0640,TC0267,debt,True,,amount_mismatch;cross_source;missing_round;multi_round
+block,216,,Myrar DAO,TD0340,TC0143,series B,True,,close_rounds;multi_round
+block,217,,zanium.network,TD0638,TC0267,pre-seed,False,below_threshold,cross_source;date_gap_20_60;multi_round;name_variant;sub_1m
+block,218,,Lumum Network,TD0307,TC0133,pre-seed,False,below_threshold,multi_round;sub_1m
+block,219,,Polent,TD0418,TC0175,series A,True,,amount_mismatch;cross_source;has_extension;multi_round
+block,220,,Lyrex,TD0311,TC0134,series B,True,,cross_source;date_gap_20_60;multi_round
+block,221,,Tesent Foundation,TD0533,TC0225,series A,True,,cross_source;date_gap_20_60;missing_website;multi_round
+block,222,,Solum Foundation,TD0502,TC0208,seed,True,,cross_source;date_gap_20_60
+block,223,,Draum DAO,TD0114,TC0050,seed,True,,cross_source;date_gap_20_60;missing_round;multi_round
+block,224,,Ionos Technologies,TD0230,TC0099,pre-seed,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round
+block,225,,Kaiora Pay,TD0282,TC0122,seed,True,,cross_source
+block,226,,Draix DAO,TD0112,TC0048,token sale,True,,amount_mismatch;cross_source;multi_round
+block,227,,Quaova Finance,TD0670,TC0281,token sale,True,,cross_source;date_gap_20_60;multi_round;name_collision
+block,228,,Zereon Swap Foundation,TD0656,TC0275,seed,False,below_threshold,close_rounds;cross_source;date_gap_20_60;multi_round;name_variant;sub_1m
+block,229,,Tesis Foundation,TD0537,TC0226,seed,True,,cross_source;date_gap_20_60;multi_round
+block,230,,fena.network,TD0147,TC0064,pre-seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+block,231,,Galum Chain Protocol,TD0172,TC0076,pre-seed,True,,multi_round
+block,232,,Vesex Network,TD0561,TC0236,pre-seed,True,,cross_source;date_gap_20_60;missing_round;name_variant
+block,233,,Zerent,TD0655,TC0274,series A,True,,multi_round
+block,234,,Quaeon Network,TD0452,TC0189,pre-seed,True,,multi_round
+block,235,,Uraara DAO,TD0544,TC0229,token sale,True,,missing_website;multi_round
+block,236,,Ionia Foundation,TD0223,TC0096,seed,True,,missing_website;multi_round
+block,237,,Jova,TD0247,TC0109,series B,True,,close_rounds;cross_source;multi_round
+block,238,,Quaova Protocol,TD0462,TC0192,series B,True,,close_rounds;cross_source;missing_round;multi_round;name_collision
+block,239,,Jovent,TD0250,TC0110,series A,True,,cross_source;date_gap_20_60;missing_website;multi_round
+block,240,,corora.xyz,TD0064,TC0029,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,241,,Kelar Technologies,TD0289,TC0125,series B,True,,cross_source;multi_round
+block,242,,Elya Wallet Protocol,TD0674,TC0282,strategic,True,,multi_round;name_collision
+block,243,,Drais Foundation,TD0109,TC0047,series A,True,,cross_source;multi_round
+block,244,,Talara,TD0524,TC0218,series B,True,,cross_source;date_gap_20_60;multi_round
+block,245,,Zerix Finance,TD0660,TC0277,seed,True,,close_rounds;cross_source;multi_round
+block,246,,Wynos Protocol,TD0603,TC0253,seed,False,below_threshold,cross_source;date_gap_20_60;multi_round;sub_1m
+block,247,,Cynos Network,TD0074,TC0034,token sale,True,,cross_source;multi_round;name_variant
+block,248,,Rava Pay DAO,TD0468,TC0194,series A,True,,cross_source;date_gap_20_60;missing_round;multi_round
+block,249,,Orbon Finance,TD0408,TC0171,pre-seed,False,below_threshold,cross_source;name_variant;sub_1m
+block,250,,Eonum,TD0142,TC0062,seed,True,,multi_round
+block,251,,Vesix Wallet,TD0565,TC0239,series A,True,,cross_source;multi_round
+block,252,,Kelent Network,TD0293,TC0126,series D+,True,,multi_round
+block,253,,Quaeon Network,TD0453,TC0189,seed,True,,cross_source;date_gap_20_60;multi_round
+block,254,,Xelis Foundation,TD0610,TC0256,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;within_source_dup
+block,255,,Tesara Technologies,TD0532,TC0224,series C,True,,cross_source;multi_round;name_variant
+block,256,,Nyxa Finance,TD0355,TC0153,extension,True,,extension;multi_round
+block,257,,Fyria Technologies,TD0157,TC0069,series A,True,,amount_mismatch;cross_source;date_gap_20_60;missing_website;multi_round
+block,258,,Iriar,TD0236,TC0102,seed,True,,cross_source;missing_website
+block,259,,Lumos DAO,TD0304,TC0132,debt,True,,cross_source;date_gap_20_60;multi_round
+block,260,,Nyxa Finance,TD0357,TC0153,series C,True,,cross_source;has_extension;missing_website;multi_round
+block,261,,Obeova Wallet Foundation,TD0386,TC0164,series B,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,262,,zerara.io,TD0653,TC0273,series A,True,,name_variant
+block,263,,Sylis Labs,TD0512,TC0212,extension,True,,cross_source;date_gap_20_60;extension;multi_round;name_variant
+block,264,,Corent Markets Labs,TD0059,TC0027,series A,True,,cross_source;date_gap_20_60;multi_round
+block,265,,Uraith Labs,TD0552,TC0231,series C,True,,cross_source;multi_round;name_variant
+block,266,,Sylora Finance,TD0513,TC0213,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round
+block,267,,polyn.org,TD0437,TC0181,M&A,True,,multi_round;name_variant
+block,268,,Cynos Foundation,TD0073,TC0034,series A,True,,multi_round;name_variant;within_source_dup
+block,269,,Nyxon,TD0370,TC0158,extension,True,,extension;multi_round
+block,270,,Wynum Finance,TD0606,TC0254,seed,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round;within_source_dup
+block,271,,Delora Finance,TD0097,TC0041,seed,True,,cross_source;date_gap_20_60;multi_round
+block,272,,Delis,TD0087,TC0038,strategic,True,,cross_source;multi_round
+block,273,,Monix DAO,TD0334,TC0142,seed,True,,multi_round
+block,274,,Kelar Technologies,TD0287,TC0125,seed,True,,cross_source;date_gap_20_60;multi_round
+block,275,,Aurith Foundation,TD0018,TC0009,series A,True,,cross_source;has_extension;multi_round;name_variant
+block,276,,obeova.org,TD0384,TC0164,seed,True,,multi_round;name_variant
+block,277,,Yonora Technologies,TD0628,TC0263,seed,True,,missing_round;multi_round
+block,278,,Myrum Finance,TD0342,TC0145,seed,True,,cross_source
+block,279,,Ravova Foundation,TD0469,TC0195,series A,True,,multi_round
+block,280,,Aurium Protocol,TD0020,TC0010,pre-seed,False,below_threshold,sub_1m
+block,281,,Rhyar Technologies,TD0474,TC0196,seed,True,,
+block,282,,Gryara Finance,TD0174,TC0077,series A,True,,amount_mismatch;cross_source;date_gap_20_60
+block,283,,Nyxa Finance,TD0358,TC0153,extension,True,,cross_source;extension;multi_round
+block,284,,Lumon Foundation,TD0301,TC0131,seed,True,,multi_round
+block,285,,Quaova Finance,TD0672,TC0281,series C,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round;name_collision
+block,286,,Wynora Finance,TD0600,TC0252,series A,True,,multi_round
+block,287,,Gryia Technologies,TD0175,TC0078,seed,True,,multi_round;name_variant
+block,288,,Tesara Network,TD0531,TC0224,series B,True,,multi_round
+block,289,,Aurova Foundation,TD0026,TC0013,series C,True,,cross_source;date_gap_20_60;has_extension;missing_website;multi_round
+block,290,,Talum,TD0528,TC0222,series A,True,,cross_source;date_gap_20_60;missing_website
+block,291,,Polos Foundation,TD0432,TC0179,seed,True,,cross_source;date_gap_20_60;multi_round
+block,292,,Vexora Swap Foundation,TD0586,TC0246,pre-seed,False,below_threshold,name_variant;sub_1m
+block,293,,Rhyum Exchange,TD0487,TC0202,seed,True,,multi_round
+block,294,,Kaia Network,TD0261,TC0115,series A,True,,multi_round;name_variant
+block,295,,Sylova Network,TD0516,TC0215,seed,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round
+block,296,,Hexon Markets Network,TD0206,TC0090,seed,True,,cross_source;date_gap_20_60;missing_round;multi_round;name_variant
+block,297,,Yonora Technologies,TD0627,TC0263,pre-seed,True,,cross_source;date_gap_20_60;missing_website;multi_round
+block,298,,Kaiex,TD0273,TC0118,seed,True,,missing_website;multi_round
+block,299,,Orbica Technologies,TD0398,TC0168,series A,True,,multi_round
+block,300,,Lyris Finance,TD0319,TC0136,extension,True,,cross_source;extension;multi_round;name_variant
+block,301,,auryn.app,TD0028,TC0014,seed,True,,cross_source;date_gap_20_60;name_variant
+block,302,,Vexara Finance,TD0584,TC0245,series A,True,,close_rounds;cross_source;date_gap_20_60;multi_round;name_variant
+block,303,,Yonon Finance,TD0623,TC0262,extension,True,,close_rounds;extension;multi_round
+block,304,,Xelum Protocol,TD0615,TC0258,series B,True,,multi_round
+block,305,,Vesora,TD0572,TC0241,series B,True,,cross_source;multi_round
+block,306,,Delica Wallet Foundation,TD0081,TC0037,seed,True,,cross_source;date_gap_20_60;multi_round
+block,307,,Orbora Technologies,TD0409,TC0172,pre-seed,False,below_threshold,amount_mismatch;cross_source;date_gap_20_60;multi_round;name_variant;sub_1m
+block,308,,elya.app,TD0120,TC0051,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_collision;name_variant
+block,309,,Monix Network,TD0337,TC0142,extension,True,,cross_source;extension;multi_round;name_variant
+block,310,,Quaova Technologies,TD0465,TC0192,M&A,True,,cross_source;multi_round;name_collision;name_variant
+block,311,,Drais Network,TD0108,TC0047,seed,True,,multi_round;name_variant
+block,312,,Belium Network,TD0038,TC0018,seed,False,below_threshold,cross_source;multi_round;name_variant;sub_1m
+block,313,,Aurova Foundation,TD0025,TC0013,series B,True,,cross_source;multi_round
+block,314,,Orbium Chain Protocol,TD0406,TC0170,pre-seed,False,below_threshold,cross_source;date_gap_20_60;multi_round;sub_1m
+block,315,,Polith Labs,TD0431,TC0178,series B,True,,close_rounds;cross_source;date_gap_20_60;multi_round
+block,316,,Urayn DAO,TD0560,TC0235,seed,True,,cross_source;date_gap_20_60;name_variant
+block,317,,Kaia Finance,TD0265,TC0115,series D+,True,,multi_round
+block,318,,Nyxis Protocol,TD0365,TC0156,series A,True,,cross_source;date_gap_20_60;multi_round
+block,319,,Yonon Finance,TD0626,TC0262,extension,True,,extension;multi_round
+block,320,,Hexyn Foundation,TD0211,TC0092,series A,True,,multi_round
+block,321,,Kaia Technologies,TD0263,TC0115,extension,True,,extension;multi_round;name_variant
+block,322,,Bryium Finance,TD0046,TC0021,series C,True,,close_rounds;cross_source;multi_round
+block,323,,Obeova Wallet Protocol,TD0388,TC0164,M&A,True,,cross_source;date_gap_20_60;multi_round
+block,324,,Kaiyn Finance,TD0286,TC0124,series A,True,,cross_source;multi_round
+block,325,,Galent Foundation,TD0167,TC0074,debt,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,326,,Eonar Protocol,TD0131,TC0057,pre-seed,True,,close_rounds;multi_round;within_source_dup
+block,327,,delix.xyz,TD0094,TC0040,debt,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,328,,Uraeon Labs,TD0549,TC0230,extension,True,,cross_source;extension;missing_website;multi_round;name_variant
+block,329,,Quaova Protocol,TD0463,TC0192,series C,True,,close_rounds;multi_round;name_collision
+block,330,,Gryon,TD0182,TC0080,seed,True,,cross_source;date_gap_20_60;multi_round
+block,331,,Kelica Markets Labs,TD0294,TC0127,series A,True,,multi_round;name_variant
+block,332,,Jovent,TD0251,TC0110,debt,True,,cross_source;date_gap_20_60;multi_round
+block,333,,Lyrica Labs,TD0317,TC0135,series C,True,,close_rounds;cross_source;date_gap_20_60;multi_round;name_variant
+block,334,,Obeon Network,TD0380,TC0162,M&A,True,,cross_source;missing_website;multi_round;name_variant
+block,335,,Corent Markets Labs,TD0060,TC0027,series B,True,,cross_source;date_gap_20_60;missing_website;multi_round
+block,336,,Kaiara Pay Protocol,TD0267,TC0116,series A,True,,cross_source;date_gap_20_60;multi_round
+block,337,,Kaiium,TD0278,TC0121,seed,True,,cross_source;multi_round
+block,338,,Belica Swap Protocol,TD0034,TC0016,series B,True,,cross_source;multi_round;name_variant
+block,339,,Lyrora Protocol,TD0322,TC0138,seed,True,,cross_source;date_gap_20_60;multi_round
+block,340,,Fyrex DAO,TD0154,TC0068,series A,True,,multi_round
+block,341,,Hexar Network,TD0194,TC0086,series A,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,342,,sylara.com,TD0503,TC0209,series A,True,,multi_round;name_variant
+block,343,,Xelis Foundation,TD0610,TC0256,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;within_source_dup
+block,344,,Nyxa Labs,TD0356,TC0153,series B,True,,multi_round;name_variant
+block,345,,Lyron Finance,TD0321,TC0137,debt,True,,cross_source;date_gap_20_60;multi_round
+block,346,,Fyrica Wallet Foundation,TD0159,TC0070,series A,True,,close_rounds;cross_source;date_gap_20_60;missing_website;multi_round
+block,347,,Zanora Foundation,TD0645,TC0269,series A,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round
+block,348,,Cynith,TD0070,TC0032,seed,True,,cross_source
+block,349,,Kelent Network,TD0291,TC0126,series B,True,,missing_round;missing_website;multi_round
+block,350,,Quais Network,TD0455,TC0190,series A,True,,cross_source;multi_round
+block,351,,Quaova Protocol,TD0464,TC0192,token sale,True,,multi_round;name_collision;within_source_dup
+block,352,,Novora Wallet,TD0348,TC0149,seed,True,,missing_website
+block,353,,Ionar Finance,TD0217,TC0093,series A,True,,cross_source;date_gap_20_60
+block,354,,Belica Swap,TD0033,TC0016,series A,True,,close_rounds;cross_source;date_gap_20_60;multi_round
+block,355,,Lumon Technologies,TD0302,TC0131,M&A,True,,multi_round;name_variant
+block,356,,Rhyix,TD0481,TC0199,strategic,True,,multi_round
+block,357,,Gryyn Labs,TD0186,TC0082,seed,True,,cross_source;date_gap_20_60;multi_round
+block,358,,Wynex DAO,TD0594,TC0249,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,359,,Obeith Technologies,TD0376,TC0161,series A,True,,cross_source;date_gap_20_60;multi_round
+block,360,,Zerora Wallet Finance,TD0663,TC0278,M&A,True,,multi_round;within_source_dup
+block,361,,Vexum Swap Technologies,TD0589,TC0248,seed,True,,multi_round;name_variant
+block,362,,Orbova DAO,TD0413,TC0173,seed,True,,cross_source;date_gap_20_60;multi_round
+block,363,,Quaova Finance,TD0671,TC0281,series B,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_collision
+block,364,,Aurica DAO,TD0015,TC0008,series A,True,,cross_source;missing_website;multi_round
+block,365,,Polis Network,TD0427,TC0177,extension,True,,cross_source;extension;multi_round
+block,366,,polent.finance,TD0419,TC0175,extension,True,,cross_source;extension;missing_website;multi_round;name_variant
+block,367,,ionos.com,TD0231,TC0099,seed,True,,cross_source;multi_round;name_variant
+block,368,,galent.network,TD0168,TC0074,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+block,369,,Zanora Foundation,TD0644,TC0269,seed,True,,cross_source;date_gap_20_60;multi_round
+block,370,,Kaiith Network,TD0276,TC0120,seed,True,,amount_mismatch;cross_source;multi_round;name_variant
+block,371,,Cynara Labs,TD0067,TC0030,series A,True,,close_rounds;cross_source;missing_round;multi_round
+block,372,,Elyon Markets Protocol,TD0127,TC0055,seed,True,,cross_source;date_gap_20_60
+block,373,,Vexos Foundation,TD0588,TC0247,seed,True,,cross_source;multi_round
+block,374,,Myrex DAO,TD0341,TC0144,series A,False,missing_amount,cross_source;missing_amount;missing_website
+block,375,,Ionis Protocol,TD0227,TC0097,series B,True,,cross_source;multi_round;name_variant
+block,376,,Quaar Foundation,TD0450,TC0188,pre-seed,False,below_threshold,cross_source;missing_website;multi_round;name_variant;sub_1m
+block,377,,Iriith Technologies,TD0241,TC0106,seed,True,,name_variant
+block,378,,vesyn.fi,TD0579,TC0243,series B,True,,cross_source;multi_round;name_variant
+block,379,,Fyrum Protocol,TD0163,TC0072,seed,True,,
+block,380,,Iriix Protocol,TD0242,TC0107,series A,True,,
+block,381,,Polis Network,TD0421,TC0177,series A,True,,cross_source;has_extension;missing_website;multi_round
+block,382,,Arcex Network,TD0004,TC0002,series B,True,,cross_source;date_gap_20_60;multi_round
+block,383,,Arcova,TD0012,TC0007,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;within_source_dup
+block,384,,Rava Pay DAO,TD0467,TC0194,seed,True,,cross_source;missing_website;multi_round
+block,385,,Bryith DAO,TD0042,TC0020,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+block,386,,Wynex Foundation,TD0595,TC0249,token sale,True,,cross_source;date_gap_20_60;missing_website;multi_round
+block,387,,Sylica,TD0509,TC0211,strategic,True,,multi_round
+block,388,,Talium Network,TD0527,TC0221,seed,True,,cross_source;missing_website;name_variant
+block,389,,Lumos DAO,TD0306,TC0132,token sale,True,,cross_source;date_gap_20_60;multi_round
+block,390,,Nyxis Protocol,TD0364,TC0156,token sale,True,,cross_source;missing_website;multi_round
+block,391,,Eonyn Foundation,TD0146,TC0063,strategic,True,,multi_round
+block,392,,Xelis Protocol,TD0611,TC0256,strategic,True,,cross_source;missing_website;multi_round;name_variant
+block,393,,Monia Foundation,TD0331,TC0140,extension,True,,cross_source;date_gap_20_60;extension;missing_round;multi_round
+block,394,,Solium DAO,TD0496,TC0205,seed,True,,multi_round
+block,395,,Hexara Network,TD0198,TC0087,series A,True,,close_rounds;has_extension;multi_round
+block,396,,Gryyn Labs,TD0187,TC0082,M&A,True,,cross_source;date_gap_20_60;multi_round;within_source_dup
+block,397,,Orbis,TD0402,TC0169,token sale,True,,close_rounds;multi_round
+block,398,,Wynos Protocol,TD0602,TC0253,pre-seed,False,below_threshold,multi_round;sub_1m
+block,399,,Kelica Markets Finance,TD0296,TC0127,strategic,True,,multi_round
+block,400,,draar.fi,TD0099,TC0043,seed,True,,close_rounds;cross_source;multi_round;name_variant
+block,401,,Vesum Technologies,TD0573,TC0242,seed,True,,missing_website;multi_round
+block,402,,Kaiara Pay Protocol,TD0269,TC0116,strategic,True,,cross_source;date_gap_20_60;multi_round
+block,403,,Fyris Chain Network,TD0162,TC0071,series A,True,,cross_source;missing_website;multi_round;name_variant
+block,404,,Tesis Foundation,TD0536,TC0226,pre-seed,False,below_threshold,cross_source;date_gap_20_60;multi_round;sub_1m
+block,405,,Kaia Finance,TD0264,TC0115,series C,True,,cross_source;date_gap_20_60;missing_website;multi_round
+block,406,,Obeith Technologies,TD0377,TC0161,series B,True,,multi_round
+block,407,,Wynex Foundation,TD0596,TC0249,series A,True,,cross_source;date_gap_20_60;multi_round
+block,408,,Hexos DAO,TD0209,TC0091,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant;within_source_dup
+block,409,,Jovium Labs,TD0256,TC0112,extension,True,,cross_source;extension;missing_round;multi_round
+block,410,,elya.app,TD0119,TC0051,pre-seed,True,,cross_source;multi_round;name_collision;name_variant
+block,411,,arcora.network,TD0010,TC0006,series A,True,,close_rounds;cross_source;multi_round;name_variant
+block,412,,Uraara DAO,TD0546,TC0229,series B,True,,cross_source;multi_round
+block,413,,Orbis,TD0404,TC0169,series B,True,,cross_source;multi_round
+block,414,,Lyrica Technologies,TD0315,TC0135,extension,True,,cross_source;date_gap_20_60;extension;multi_round;name_variant
+block,415,,gryium.com,TD0179,TC0079,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,416,,Orbium Chain Protocol,TD0407,TC0170,strategic,True,,cross_source;multi_round
+block,417,,Kaiis Pay,TD0275,TC0119,seed,True,,cross_source;date_gap_20_60
+block,418,,Nyxa Protocol,TD0354,TC0153,series A,True,,close_rounds;cross_source;has_extension;multi_round;name_variant
+block,419,,Eonith Foundation,TD0138,TC0059,seed,True,,cross_source;date_gap_20_60;multi_round;within_source_dup
+block,420,,Vesix Wallet,TD0567,TC0239,series C,True,,cross_source;missing_website;multi_round
+block,421,,Iriis Labs,TD0240,TC0105,series A,True,,cross_source
+block,422,,Uraum Network,TD0559,TC0234,series C,True,,cross_source;date_gap_20_60;missing_website;multi_round
+block,423,,zanix.app,TD0642,TC0268,series A,True,,missing_website;name_variant
+block,424,,Jova,TD0245,TC0109,seed,True,,missing_website;multi_round
+block,425,,Hala,TD0189,TC0083,seed,True,,multi_round
+block,426,,Wynora Protocol,TD0601,TC0252,series B,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+block,427,,Wynos Protocol,TD0604,TC0253,series A,True,,multi_round
+block,428,,Novum Labs,TD0352,TC0152,pre-seed,False,below_threshold,cross_source;date_gap_20_60;sub_1m
+block,429,,Uraith,TD0551,TC0231,series B,True,,cross_source;date_gap_20_60;multi_round
+block,430,,Corar Labs,TD0055,TC0025,series C,True,,multi_round
+block,431,,Wynith Labs,TD0597,TC0250,seed,False,below_threshold,cross_source;date_gap_20_60;missing_website;sub_1m
+block,432,,Uraon Technologies,TD0553,TC0232,series A,True,,amount_mismatch;cross_source;date_gap_20_60
+block,433,,Hala,TD0188,TC0083,pre-seed,True,,missing_website;multi_round
+block,434,,Ionara Finance,TD0218,TC0094,seed,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round;within_source_dup
+block,435,,Lyrex,TD0312,TC0134,series C,True,,cross_source;date_gap_20_60;multi_round
+block,436,,Fyria Technologies,TD0158,TC0069,series B,True,,multi_round
+block,437,,Orbex Chain Network,TD0394,TC0167,series A,True,,cross_source;date_gap_20_60;has_extension;missing_website;multi_round
+block,438,,Hexent Foundation,TD0202,TC0088,extension,True,,extension;multi_round
+block,439,,Elyar Markets,TD0121,TC0052,seed,False,missing_amount,missing_amount;missing_website;multi_round
+block,440,,belex.xyz,TD0029,TC0015,series A,True,,has_extension;multi_round;name_variant
+block,441,,Eonex Foundation,TD0133,TC0058,seed,True,,multi_round
+block,442,,Sylara Labs,TD0504,TC0209,M&A,True,,cross_source;multi_round
+block,443,,Hexyn Foundation,TD0212,TC0092,token sale,True,,cross_source;multi_round
+block,444,,elyex.org,TD0125,TC0053,seed,True,,cross_source;date_gap_20_60;name_variant
+block,445,,Eonex Foundation,TD0136,TC0058,series B,True,,cross_source;date_gap_20_60;multi_round
+block,446,,Orbis,TD0401,TC0169,seed,True,,multi_round
+block,447,,Pyxis Swap,TD0445,TC0185,series A,True,,cross_source;date_gap_20_60;multi_round;within_source_dup
+block,448,,Pyxium Markets Protocol,TD0447,TC0186,debt,True,,multi_round;within_source_dup
+block,449,,novova.finance,TD0351,TC0151,debt,True,,multi_round;name_variant
+block,450,,Wynora Protocol,TD0599,TC0252,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,451,,Vexum Swap Network,TD0591,TC0248,series B,True,,multi_round;name_variant
+block,452,,Corora DAO,TD0065,TC0029,series A,True,,multi_round
+block,453,,Aurith Labs,TD0017,TC0009,seed,False,below_threshold,amount_mismatch;cross_source;multi_round;name_variant;sub_1m
+block,454,,Lyrex,TD0310,TC0134,series A,True,,missing_round;multi_round
+block,455,,Obeova Wallet Protocol,TD0385,TC0164,series A,True,,multi_round
+block,456,,Nyxar Protocol,TD0360,TC0154,series A,True,,missing_website;multi_round;name_variant
+block,457,,Cynos Technologies,TD0073,TC0034,series A,True,,multi_round;name_variant;within_source_dup
+block,458,,Irion,TD0243,TC0108,pre-seed,False,below_threshold,cross_source;date_gap_20_60;multi_round;sub_1m
+block,459,,Zeros Labs,TD0668,TC0280,series B,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_collision
+block,460,,Ionum Labs,TD0235,TC0101,seed,True,,cross_source;missing_website
+block,461,,Monix DAO,TD0336,TC0142,series B,True,,cross_source;has_extension;multi_round
+block,462,,Bryium Finance,TD0048,TC0021,series D+,True,,cross_source;multi_round
+block,463,,vesum.finance,TD0576,TC0242,series C,True,,close_rounds;cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+block,464,,Lumos DAO,TD0303,TC0132,pre-seed,False,below_threshold,amount_mismatch;cross_source;multi_round;sub_1m
+block,465,,Yonon Finance,TD0625,TC0262,series B,True,,has_extension;multi_round
+block,466,,Hexar Finance,TD0195,TC0086,series B,True,,close_rounds;cross_source;multi_round;name_variant
+block,467,,Vexa Network,TD0582,TC0244,series A,True,,cross_source;date_gap_20_60;multi_round
+block,468,,Belex Labs,TD0031,TC0015,series B,True,,cross_source;missing_website;multi_round
+block,469,,Pyxos Protocol,TD0449,TC0187,pre-seed,False,below_threshold,cross_source;date_gap_20_60;sub_1m
+block,470,,Eonar DAO,TD0132,TC0057,seed,True,,close_rounds;multi_round;name_variant
+block,471,,Hexon Markets Protocol,TD0208,TC0090,series B,True,,cross_source;missing_website;multi_round;name_variant
+block,472,,Polith Labs,TD0429,TC0178,seed,True,,amount_mismatch;cross_source;date_gap_20_60;missing_website;multi_round
+block,473,,Gryia Protocol,TD0177,TC0078,series B,True,,multi_round
+block,474,,Vesith,TD0564,TC0238,seed,True,,missing_website
+block,475,,Fenis Foundation,TD0152,TC0066,series B,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,476,,Solon,TD0499,TC0206,series A,True,,multi_round
+block,477,,Wynos Protocol,TD0605,TC0253,series B,True,,cross_source;multi_round
+block,478,,Kelon,TD0300,TC0130,series A,True,,
+block,479,,Aurova Foundation,TD0024,TC0013,series A,True,,missing_website;multi_round
+block,480,,Umbos Labs,TD0540,TC0228,seed,True,,close_rounds;multi_round
+block,481,,Zanyn Exchange Finance,TD0651,TC0271,series A,True,,cross_source;date_gap_20_60;missing_website;multi_round
+block,482,,Yonos Protocol,TD0634,TC0264,extension,True,,extension;missing_round;multi_round;name_variant
+block,483,,kelix.com,TD0299,TC0129,seed,True,,cross_source;multi_round;name_variant
+block,484,,Myrar DAO,TD0339,TC0143,series A,True,,close_rounds;cross_source;multi_round
+block,485,,Kaia Finance,TD0260,TC0115,seed,False,missing_amount,amount_mismatch;cross_source;missing_amount;multi_round
+block,486,,Nyxium,TD0367,TC0157,pre-seed,False,below_threshold,sub_1m
+block,487,,Kaiex,TD0274,TC0118,series A,True,,multi_round
+block,488,,Yonum Labs,TD0635,TC0265,seed,True,,cross_source
+block,489,,Ravova Labs,TD0472,TC0195,series C,False,missing_amount,missing_amount;missing_round;missing_website;multi_round;name_variant
+block,490,,monia.network,TD0332,TC0140,strategic,True,,multi_round;name_variant
+block,491,,Monia Foundation,TD0328,TC0140,series A,True,,cross_source;date_gap_20_60;multi_round
+block,492,,Eonar Labs,TD0131,TC0057,pre-seed,True,,close_rounds;multi_round;within_source_dup
+block,493,,Mona,TD0326,TC0139,strategic,True,,multi_round
+block,494,,Eonyn Technologies,TD0144,TC0063,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+block,495,,Umbica Network,TD0538,TC0227,seed,True,,cross_source;name_variant
+block,496,,Zanos Foundation,TD0649,TC0270,seed,True,,amount_mismatch;cross_source;date_gap_20_60;missing_website
+block,497,,Delica Wallet Foundation,TD0084,TC0037,series B,True,,amount_mismatch;cross_source;date_gap_20_60;has_extension;multi_round
+pitchbook,1,526583-80T,Novia,TD0344,TC0146,seed,True,,multi_round
+pitchbook,2,380920-65T,Auryn DAO,TD0028,TC0014,seed,True,,cross_source;date_gap_20_60
+pitchbook,3,103787-51T,Zanora Foundation,TD0644,TC0269,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,4,619918-90T,Belium Finance,TD0038,TC0018,seed,False,below_threshold,cross_source;multi_round;sub_1m
+pitchbook,5,621176-20T,"Lyrora Protocol, Inc.",TD0324,TC0138,M&A,True,,multi_round;name_variant
+pitchbook,6,316884-92T,Polara Foundation,TD0415,TC0174,extension,True,,cross_source;date_gap_20_60;extension;multi_round
+pitchbook,7,714524-29T,Hala,TD0190,TC0083,series A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,8,395115-89T,Fena,TD0147,TC0064,pre-seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,9,509273-15T,Tesara Network,TD0532,TC0224,series C,True,,cross_source;multi_round
+pitchbook,10,638074-76T,Kelix DAO,TD0298,TC0129,pre-seed,True,,multi_round
+pitchbook,11,467082-27T,Quaar Technologies,TD0450,TC0188,pre-seed,False,below_threshold,cross_source;multi_round;sub_1m
+pitchbook,12,976619-32T,IRION,TD0243,TC0108,pre-seed,False,below_threshold,cross_source;date_gap_20_60;multi_round;name_variant;sub_1m
+pitchbook,13,827919-58T,Cynex Wallet,TD0069,TC0031,pre-seed,False,below_threshold,name_variant;sub_1m
+pitchbook,14,419376-32T,CYNARA,TD0067,TC0030,series A,True,,close_rounds;cross_source;multi_round;name_variant
+pitchbook,15,616472-22T,Coris Labs,TD0063,TC0028,extension,True,,extension;multi_round
+pitchbook,16,165063-18T,Ionix,TD0229,TC0098,series B,True,,cross_source;missing_website;multi_round
+pitchbook,17,85165-88T,Mona,TD0325,TC0139,pre-seed,True,,multi_round;within_source_dup
+pitchbook,18,561105-86T,Hexyn Foundation,TD0212,TC0092,token sale,True,,cross_source;missing_website;multi_round
+pitchbook,19,815947-30T,Ionia Foundation,TD0222,TC0096,pre-seed,False,below_threshold,multi_round;sub_1m
+pitchbook,20,560579-43T,Belica Swap,TD0035,TC0016,series C,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,21,380500-50T,Nyxex,TD0362,TC0155,series A,True,,cross_source;missing_website;multi_round
+pitchbook,22,934858-74T,Veson Wallet Labs,TD0568,TC0240,pre-seed,False,below_threshold,cross_source;sub_1m
+pitchbook,23,880860-92T,"Belos Markets Protocol, Inc.",TD0040,TC0019,pre-seed,False,below_threshold,missing_website;multi_round;name_variant;sub_1m
+pitchbook,24,118055-21T,Ionar Finance,TD0217,TC0093,series A,True,,cross_source;date_gap_20_60
+pitchbook,25,984437-70T,Vexa Network,TD0583,TC0244,token sale,True,,multi_round
+pitchbook,26,844891-97T,"Zeros Labs, Inc.",TD0667,TC0280,series A,True,,multi_round;name_collision;name_variant
+pitchbook,27,425320-71T,Quaova Protocol,TD0461,TC0192,extension,True,,extension;missing_website;multi_round;name_collision
+pitchbook,28,975313-20T,Cynara Labs,TD0068,TC0030,series B,True,,close_rounds;cross_source;date_gap_20_60;multi_round
+pitchbook,29,437070-74T,Corar Labs,TD0053,TC0025,series A,True,,close_rounds;multi_round
+pitchbook,30,68045-13T,Drais Foundation,TD0109,TC0047,series A,True,,cross_source;multi_round
+pitchbook,31,734653-39T,"Quaova Finance, Inc.",TD0671,TC0281,series B,True,,cross_source;date_gap_20_60;multi_round;name_collision;name_variant
+pitchbook,32,248099-86T,Quais Network,TD0455,TC0190,series A,True,,cross_source;missing_website;multi_round
+pitchbook,33,860608-27T,Tesent Foundation,TD0533,TC0225,series A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,34,716002-24T,"Kelent Network, Inc.",TD0292,TC0126,series C,True,,multi_round;name_variant;within_source_dup
+pitchbook,35,843966-68T,"Delith Protocol, Inc.",TD0090,TC0039,series A,True,,cross_source;multi_round;name_variant
+pitchbook,36,564504-79T,Vexum Swap,TD0592,TC0248,series C,True,,cross_source;multi_round
+pitchbook,37,901913-12T,Bryium Finance,TD0046,TC0021,series C,True,,close_rounds;cross_source;multi_round
+pitchbook,38,760328-16T,Kaiium,TD0281,TC0121,series C,True,,close_rounds;cross_source;multi_round
+pitchbook,39,504988-45T,Belica Swap,TD0032,TC0016,seed,True,,amount_mismatch;close_rounds;cross_source;date_gap_20_60;missing_round;multi_round;name_variant
+pitchbook,40,217727-33T,"Elyar Markets Labs, Inc.",TD0124,TC0052,series C,True,,amount_mismatch;cross_source;multi_round;name_variant
+pitchbook,41,929204-44T,Eonith Foundation,TD0138,TC0059,seed,False,missing_amount,cross_source;date_gap_20_60;missing_amount;multi_round
+pitchbook,42,41350-94T,Orbis,TD0404,TC0169,series B,True,,cross_source;missing_website;multi_round
+pitchbook,43,376652-87T,"Draix DAO, Inc.",TD0111,TC0048,seed,True,,cross_source;date_gap_20_60;missing_round;multi_round;name_variant
+pitchbook,44,278207-99T,"Kelar Technologies, Inc.",TD0287,TC0125,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+pitchbook,45,87998-34T,"Vesora Labs, Inc.",TD0570,TC0241,series A,True,,has_extension;multi_round;name_variant
+pitchbook,46,306866-21T,Sylum,TD0518,TC0216,seed,True,,cross_source;date_gap_20_60;within_source_dup
+pitchbook,47,53829-99T,IRIIS,TD0240,TC0105,series A,True,,cross_source;name_variant
+pitchbook,48,38996-82T,IONOS,TD0232,TC0099,series A,True,,cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,49,643216-92T,Cynos Foundation,TD0074,TC0034,token sale,True,,cross_source;multi_round
+pitchbook,50,738833-70T,Hexica Foundation,TD0204,TC0089,series A,True,,missing_website;multi_round
+pitchbook,51,48821-47T,Polis Network,TD0426,TC0177,series D+,True,,has_extension;multi_round
+pitchbook,52,522467-79T,Eonum,TD0143,TC0062,token sale,True,,multi_round
+pitchbook,53,870263-58T,Wynon Markets DAO,TD0598,TC0251,series A,True,,
+pitchbook,54,437629-89T,Obeora Foundation,TD0382,TC0163,series A,True,,close_rounds;cross_source;date_gap_20_60;multi_round
+pitchbook,55,621931-45T,"Lumos DAO, Inc.",TD0303,TC0132,pre-seed,False,below_threshold,amount_mismatch;cross_source;multi_round;name_variant;sub_1m
+pitchbook,56,868961-13T,Galent Network,TD0167,TC0074,debt,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,57,928527-68T,Bryora Network,TD0049,TC0022,pre-seed,True,,cross_source
+pitchbook,58,972046-74T,Ionix,TD0228,TC0098,series A,True,,cross_source;multi_round
+pitchbook,59,883743-69T,Vexara Network,TD0585,TC0245,debt,True,,close_rounds;cross_source;multi_round
+pitchbook,60,838278-44T,Wynex Foundation,TD0593,TC0249,pre-seed,False,below_threshold,multi_round;sub_1m
+pitchbook,61,759013-67T,Obeova Wallet Protocol,TD0388,TC0164,M&A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,62,49486-15T,Polis Network,TD0421,TC0177,series A,True,,cross_source;has_extension;multi_round
+pitchbook,63,571620-34T,Arcis Finance,TD0007,TC0004,M&A,True,,multi_round
+pitchbook,64,291802-94T,Draum DAO,TD0116,TC0050,series B,True,,close_rounds;has_extension;multi_round
+pitchbook,65,111224-93T,Vesix Wallet,TD0566,TC0239,series B,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,66,442458-32T,Kaiium,TD0280,TC0121,series B,True,,close_rounds;missing_website;multi_round
+pitchbook,67,140083-23T,Gryium Markets Finance,TD0179,TC0079,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,68,328266-80T,Kaia Finance,TD0264,TC0115,series C,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,69,441482-67T,Zerent,TD0654,TC0274,seed,True,,multi_round
+pitchbook,70,422493-85T,Zerar Foundation,TD0652,TC0272,pre-seed,False,below_threshold,sub_1m
+pitchbook,71,365429-69T,Wynyn Technologies,TD0609,TC0255,pre-seed,False,below_threshold,sub_1m
+pitchbook,72,622907-32T,Zereon Swap Technologies,TD0657,TC0275,series A,True,,close_rounds;multi_round
+pitchbook,73,468027-29T,Polyn,TD0436,TC0181,seed,True,,multi_round
+pitchbook,74,978311-97T,Kelix DAO,TD0299,TC0129,seed,True,,cross_source;multi_round
+pitchbook,75,79542-50T,Lyron Finance,TD0321,TC0137,debt,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,76,635290-46T,Polis Network,TD0427,TC0177,extension,True,,cross_source;extension;multi_round
+pitchbook,77,869584-15T,Aurith Network,TD0017,TC0009,seed,False,below_threshold,amount_mismatch;cross_source;multi_round;sub_1m
+pitchbook,78,900472-32T,Iriara Foundation,TD0238,TC0103,series A,True,,missing_round;multi_round
+pitchbook,79,976462-97T,BRYITH,TD0042,TC0020,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,80,847339-90T,Yonos DAO,TD0630,TC0264,pre-seed,True,,cross_source;missing_website;multi_round
+pitchbook,81,701048-28T,"Delix Wallet Network, Inc.",TD0095,TC0040,series B,True,,multi_round;name_variant;within_source_dup
+pitchbook,82,523832-66T,Quaix,TD0457,TC0191,seed,True,,cross_source;date_gap_20_60;missing_round;multi_round
+pitchbook,83,86983-86T,Lyrica Foundation,TD0314,TC0135,series A,True,,has_extension;multi_round
+pitchbook,84,831794-51T,Monia Foundation,TD0328,TC0140,series A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,85,180407-10T,Sylica,TD0508,TC0211,seed,True,,cross_source;missing_website;multi_round
+pitchbook,86,871833-29T,Vesora,TD0572,TC0241,series B,True,,cross_source;multi_round
+pitchbook,87,522982-92T,Arcova,TD0014,TC0007,extension,True,,extension;missing_website;multi_round
+pitchbook,88,418405-79T,Rhyon Protocol,TD0484,TC0200,token sale,True,,close_rounds;cross_source;multi_round
+pitchbook,89,970842-19T,Uraova Network,TD0555,TC0233,strategic,True,,cross_source;multi_round
+pitchbook,90,317725-92T,Quaova Protocol,TD0465,TC0192,M&A,True,,cross_source;multi_round;name_collision
+pitchbook,91,50550-72T,Kelar Technologies,TD0288,TC0125,series A,True,,multi_round
+pitchbook,92,179724-64T,Monix DAO,TD0335,TC0142,series A,True,,multi_round
+pitchbook,93,180313-60T,"Kaia Finance, Inc.",TD0260,TC0115,seed,True,,amount_mismatch;cross_source;multi_round;name_variant
+pitchbook,94,169365-71T,Talara,TD0523,TC0218,extension,True,,extension;multi_round
+pitchbook,95,665768-70T,"Obeyn Finance, Inc.",TD0389,TC0165,seed,True,,missing_round;multi_round;name_variant
+pitchbook,96,346945-99T,Quaova Finance,TD0672,TC0281,series C,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round;name_collision
+pitchbook,97,191991-45T,Uraith,TD0551,TC0231,series B,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,98,495750-85T,Pyxeon,TD0440,TC0183,seed,True,,multi_round
+pitchbook,99,33942-51T,Gryia Protocol,TD0176,TC0078,series A,True,,cross_source;date_gap_20_60;missing_website;multi_round
+pitchbook,100,825944-82T,Yonix Network,TD0620,TC0261,series B,True,,has_extension;missing_website;multi_round
+pitchbook,101,222511-68T,Obeyn Finance,TD0390,TC0165,series A,True,,multi_round
+pitchbook,102,111843-52T,Gryium Markets Finance,TD0180,TC0079,series A,True,,multi_round
+pitchbook,103,496806-11T,ORBARA,TD0391,TC0166,series A,True,,multi_round;name_variant;within_source_dup
+pitchbook,104,187886-15T,Zeros Technologies,TD0664,TC0279,seed,True,,multi_round;name_collision
+pitchbook,105,971691-97T,Corara Foundation,TD0056,TC0026,seed,True,,cross_source;date_gap_20_60
+pitchbook,106,72099-62T,Hexyn Foundation,TD0215,TC0092,series C,True,,has_extension;multi_round
+pitchbook,107,113307-84T,Zanium Foundation,TD0639,TC0267,seed,True,,multi_round;within_source_dup
+pitchbook,108,581938-55T,Solium DAO,TD0497,TC0205,token sale,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,109,932864-15T,Rhyon Protocol,TD0485,TC0200,token sale,True,,cross_source;multi_round
+pitchbook,110,219594-44T,Mona,TD0325,TC0139,pre-seed,True,,multi_round;within_source_dup
+pitchbook,111,322837-34T,Uraara DAO,TD0546,TC0229,series B,True,,cross_source;missing_website;multi_round
+pitchbook,112,297745-63T,Cynova Pay,TD0076,TC0035,extension,True,,extension;missing_website;multi_round
+pitchbook,113,509938-46T,NYXIS,TD0363,TC0156,seed,True,,missing_website;multi_round;name_variant
+pitchbook,114,398034-45T,Rhyent DAO,TD0475,TC0197,seed,True,,multi_round
+pitchbook,115,597426-95T,"Talyn Network, Inc.",TD0529,TC0223,seed,True,,name_variant
+pitchbook,116,420123-34T,Eonora,TD0139,TC0060,seed,True,,
+pitchbook,117,822149-94T,Delis,TD0088,TC0038,token sale,True,,missing_round;multi_round
+pitchbook,118,136832-89T,"Polis Network, Inc.",TD0425,TC0177,series C,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+pitchbook,119,672421-92T,Polith Labs,TD0430,TC0178,series A,True,,close_rounds;cross_source;date_gap_20_60;multi_round
+pitchbook,120,759119-11T,YONICA,TD0618,TC0260,series A,True,,name_variant
+pitchbook,121,236093-19T,Tesent Foundation,TD0535,TC0225,strategic,True,,multi_round
+pitchbook,122,20824-11T,Bryium Finance,TD0045,TC0021,series B,True,,cross_source;multi_round;within_source_dup
+pitchbook,123,813162-85T,Elyis,TD0126,TC0054,series A,True,,missing_website
+pitchbook,124,545441-44T,Yonos DAO,TD0632,TC0264,series A,True,,multi_round
+pitchbook,125,504775-89T,Novum Labs,TD0352,TC0152,pre-seed,False,below_threshold,cross_source;date_gap_20_60;sub_1m
+pitchbook,126,806626-71T,"Quaova Protocol, Inc.",TD0462,TC0192,series B,True,,close_rounds;cross_source;multi_round;name_collision;name_variant
+pitchbook,127,123006-15T,Elyex Technologies,TD0125,TC0053,seed,True,,cross_source;date_gap_20_60
+pitchbook,128,326761-67T,Sylum,TD0518,TC0216,seed,True,,cross_source;date_gap_20_60;within_source_dup
+pitchbook,129,524958-66T,Draara Wallet Labs,TD0103,TC0044,series A,True,,has_extension;multi_round
+pitchbook,130,819289-51T,Eonex Foundation,TD0135,TC0058,extension,True,,cross_source;date_gap_20_60;extension;multi_round
+pitchbook,131,683518-34T,Fyria Technologies,TD0156,TC0069,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,132,353569-57T,QUAIS,TD0456,TC0190,token sale,True,,multi_round;name_variant
+pitchbook,133,290808-41T,NYXIS,TD0366,TC0156,series B,True,,cross_source;multi_round;name_variant
+pitchbook,134,241013-81T,URAUM,TD0557,TC0234,extension,True,,close_rounds;extension;multi_round;name_variant
+pitchbook,135,444661-81T,"Ionis Foundation, Inc.",TD0227,TC0097,series B,True,,cross_source;missing_website;multi_round;name_variant
+pitchbook,136,107744-72T,Monia Foundation,TD0329,TC0140,series B,True,,multi_round
+pitchbook,137,32143-58T,Eonex Foundation,TD0136,TC0058,series B,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,138,33304-65T,Lyron Finance,TD0320,TC0137,series A,True,,multi_round
+pitchbook,139,829825-86T,Vesum Technologies,TD0574,TC0242,series A,True,,cross_source;multi_round
+pitchbook,140,887417-42T,Polith Labs,TD0431,TC0178,series B,True,,close_rounds;cross_source;date_gap_20_60;multi_round
+pitchbook,141,317706-14T,Myrar DAO,TD0339,TC0143,series A,True,,close_rounds;cross_source;multi_round
+pitchbook,142,668264-43T,"Pyxia Labs, Inc.",TD0443,TC0184,series B,True,,close_rounds;multi_round;name_variant
+pitchbook,143,848139-51T,Polara Foundation,TD0414,TC0174,series A,True,,has_extension;multi_round
+pitchbook,144,409973-56T,LYREX,TD0309,TC0134,seed,True,,multi_round;name_variant
+pitchbook,145,327672-28T,Gryon,TD0182,TC0080,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,146,810745-80T,"Zanora Foundation, Inc.",TD0646,TC0269,token sale,True,,close_rounds;multi_round;name_variant
+pitchbook,147,511989-37T,Kelica Markets Finance,TD0295,TC0127,series B,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,148,329398-52T,Delis,TD0087,TC0038,strategic,True,,cross_source;missing_website;multi_round
+pitchbook,149,515993-81T,Kaiara Pay Protocol,TD0269,TC0116,strategic,True,,cross_source;date_gap_20_60;missing_website;multi_round
+pitchbook,150,889682-96T,"Solum Foundation, Inc.",TD0502,TC0208,seed,True,,cross_source;date_gap_20_60;name_variant
+pitchbook,151,233839-50T,Corent Markets Labs,TD0059,TC0027,series A,True,,cross_source;date_gap_20_60;missing_round;multi_round
+pitchbook,152,786442-84T,"Delix Wallet Network, Inc.",TD0095,TC0040,series B,True,,multi_round;name_variant;within_source_dup
+pitchbook,153,457348-88T,UMBICA,TD0538,TC0227,seed,True,,cross_source;name_variant
+pitchbook,154,328844-68T,Arcova,TD0011,TC0007,pre-seed,False,below_threshold,multi_round;sub_1m
+pitchbook,155,884098-45T,Fenis DAO,TD0150,TC0066,seed,True,,cross_source;multi_round
+pitchbook,156,17974-57T,Cynara Labs,TD0066,TC0030,seed,False,below_threshold,cross_source;date_gap_20_60;multi_round;sub_1m
+pitchbook,157,202890-50T,Vexos Foundation,TD0587,TC0247,pre-seed,True,,cross_source;missing_website;multi_round
+pitchbook,158,808938-93T,ZANIUM,TD0638,TC0267,pre-seed,False,below_threshold,cross_source;date_gap_20_60;multi_round;name_variant;sub_1m
+pitchbook,159,204734-45T,Galis Technologies,TD0170,TC0075,token sale,True,,multi_round
+pitchbook,160,164665-67T,"Zanyn Exchange Finance, Inc.",TD0650,TC0271,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,161,175186-37T,Nyxa Finance,TD0357,TC0153,series C,True,,cross_source;has_extension;multi_round
+pitchbook,162,751618-65T,Ionos Technologies,TD0231,TC0099,seed,True,,cross_source;multi_round
+pitchbook,163,104509-66T,Zanium Foundation,TD0639,TC0267,seed,True,,multi_round;within_source_dup
+pitchbook,164,73214-75T,"Hexar Protocol, Inc.",TD0195,TC0086,series B,True,,close_rounds;cross_source;multi_round;name_variant
+pitchbook,165,710822-85T,Hexon Markets,TD0208,TC0090,series B,True,,cross_source;multi_round;name_variant;within_source_dup
+pitchbook,166,100644-87T,Kaiora Pay,TD0282,TC0122,seed,True,,cross_source
+pitchbook,167,190777-76T,Ravova Foundation,TD0471,TC0195,extension,False,missing_amount,extension;missing_amount;multi_round
+pitchbook,168,550472-93T,"Arcova Labs, Inc.",TD0012,TC0007,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,169,685143-17T,Corent Markets Labs,TD0057,TC0027,seed,True,,multi_round
+pitchbook,170,757237-39T,POLOS,TD0433,TC0179,series A,True,,missing_round;multi_round;name_variant
+pitchbook,171,520699-41T,Halos Foundation,TD0193,TC0085,series A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,172,211512-28T,Belex Labs,TD0031,TC0015,series B,True,,cross_source;multi_round
+pitchbook,173,250474-47T,EONITH,TD0137,TC0059,pre-seed,True,,multi_round;name_variant
+pitchbook,174,489123-36T,Kaiium,TD0278,TC0121,seed,True,,cross_source;missing_round;multi_round
+pitchbook,175,287120-30T,"Myrum Finance, Inc.",TD0342,TC0145,seed,True,,cross_source;name_variant
+pitchbook,176,496220-86T,Solex Finance,TD0495,TC0204,series B,True,,cross_source;multi_round
+pitchbook,177,972156-61T,Iriex Foundation,TD0239,TC0104,series A,True,,amount_mismatch;cross_source
+pitchbook,178,990448-95T,"Jovex Markets Protocol, Inc.",TD0254,TC0111,seed,True,,cross_source;name_variant
+pitchbook,179,739891-85T,"Orbora Labs, Inc.",TD0410,TC0172,strategic,True,,multi_round;name_variant
+pitchbook,180,280620-83T,Lyris Technologies,TD0319,TC0136,extension,True,,cross_source;extension;multi_round
+pitchbook,181,778738-50T,Coris Labs,TD0062,TC0028,series B,True,,has_extension;multi_round
+pitchbook,182,289737-63T,Polent,TD0419,TC0175,extension,True,,cross_source;extension;multi_round
+pitchbook,183,398438-73T,Kaia Finance,TD0262,TC0115,series B,True,,cross_source;has_extension;multi_round
+pitchbook,184,332417-19T,Tesent Foundation,TD0534,TC0225,debt,True,,missing_website;multi_round
+pitchbook,185,522295-18T,Aurica DAO,TD0015,TC0008,series A,True,,cross_source;missing_round;multi_round
+pitchbook,186,21303-14T,Zerith Foundation,TD0659,TC0276,seed,True,,multi_round
+pitchbook,187,867115-34T,"Belica Swap Labs, Inc.",TD0033,TC0016,series A,True,,close_rounds;cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+pitchbook,188,956383-15T,"Eona Finance, Inc.",TD0129,TC0056,series A,True,,has_extension;multi_round;name_variant
+pitchbook,189,192973-93T,Draar,TD0099,TC0043,seed,True,,close_rounds;cross_source;multi_round
+pitchbook,190,944819-93T,Monia Foundation,TD0331,TC0140,extension,True,,cross_source;date_gap_20_60;extension;multi_round
+pitchbook,191,774472-68T,IONEON,TD0221,TC0095,seed,False,below_threshold,multi_round;name_variant;sub_1m
+pitchbook,192,547085-31T,Fyrica Wallet Foundation,TD0160,TC0070,series B,True,,close_rounds;cross_source;date_gap_20_60;multi_round
+pitchbook,193,468001-55T,Coris Labs,TD0061,TC0028,series A,True,,multi_round
+pitchbook,194,138992-15T,Wynex Foundation,TD0596,TC0249,series A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,195,975171-77T,Aurova Foundation,TD0025,TC0013,series B,True,,cross_source;multi_round
+pitchbook,196,230511-97T,"Cynith Labs, Inc.",TD0070,TC0032,seed,True,,cross_source;name_variant
+pitchbook,197,908813-24T,"Nyxar Foundation, Inc.",TD0359,TC0154,seed,False,below_threshold,multi_round;name_variant;sub_1m
+pitchbook,198,582907-13T,ZERITH,TD0658,TC0276,pre-seed,False,below_threshold,multi_round;name_variant;sub_1m
+pitchbook,199,622661-78T,Vesum Technologies,TD0575,TC0242,series B,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,200,697036-31T,"Wynos Protocol, Inc.",TD0605,TC0253,series B,True,,cross_source;multi_round;name_variant
+pitchbook,201,92480-80T,Rhyium,TD0479,TC0198,series B,True,,multi_round
+pitchbook,202,967174-70T,Fyris Chain Labs,TD0162,TC0071,series A,True,,cross_source;multi_round;within_source_dup
+pitchbook,203,509288-71T,Delora Finance,TD0097,TC0041,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,204,313419-50T,Ravova Foundation,TD0473,TC0195,series D+,True,,cross_source;missing_website;multi_round
+pitchbook,205,102292-34T,"Delara Foundation, Inc.",TD0079,TC0036,series A,True,,cross_source;multi_round;name_variant
+pitchbook,206,214715-80T,Rhyyn Technologies,TD0490,TC0203,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,207,675103-28T,Wynum Finance,TD0606,TC0254,seed,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round
+pitchbook,208,591208-35T,Delith Protocol,TD0092,TC0039,series C,True,,amount_mismatch;cross_source;multi_round
+pitchbook,209,20113-11T,JOVOS,TD0257,TC0113,series A,True,,close_rounds;cross_source;multi_round;name_variant
+pitchbook,210,325386-15T,"Yona Finance, Inc.",TD0616,TC0259,series A,True,,multi_round;name_variant
+pitchbook,211,310798-91T,Jova,TD0247,TC0109,series B,False,missing_amount,close_rounds;cross_source;missing_amount;multi_round
+pitchbook,212,776980-91T,Lyrica Foundation,TD0317,TC0135,series C,True,,close_rounds;cross_source;date_gap_20_60;multi_round
+pitchbook,213,633532-74T,Sylova Network,TD0517,TC0215,series A,True,,cross_source;multi_round
+pitchbook,214,906646-33T,Vesyn Labs,TD0581,TC0243,series D+,True,,cross_source;multi_round
+pitchbook,215,789233-37T,Bryova DAO,TD0050,TC0023,pre-seed,False,below_threshold,missing_website;sub_1m
+pitchbook,216,130236-11T,Fyris Chain Labs,TD0162,TC0071,series A,True,,cross_source;multi_round;within_source_dup
+pitchbook,217,741400-24T,Draeon Network,TD0107,TC0046,pre-seed,True,,cross_source
+pitchbook,218,748552-35T,Halos Foundation,TD0192,TC0085,seed,True,,multi_round
+pitchbook,219,175497-75T,Pyxium Markets Protocol,TD0446,TC0186,seed,True,,cross_source;multi_round
+pitchbook,220,438360-55T,Gryara Finance,TD0174,TC0077,series A,True,,amount_mismatch;cross_source;date_gap_20_60
+pitchbook,221,434762-76T,Orbex Chain Network,TD0396,TC0167,series B,True,,multi_round
+pitchbook,222,434181-32T,Elya Wallet,TD0675,TC0282,seed,True,,multi_round;name_collision;name_variant
+pitchbook,223,994450-15T,Obeith Technologies,TD0376,TC0161,series A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,224,634223-15T,Vesyn Labs,TD0580,TC0243,series C,True,,multi_round
+pitchbook,225,29053-34T,Yonon Finance,TD0622,TC0262,series A,True,,close_rounds;cross_source;date_gap_20_60;has_extension;multi_round
+pitchbook,226,716042-60T,Wynex Foundation,TD0595,TC0249,token sale,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,227,921763-83T,Hexos Network,TD0209,TC0091,seed,True,,cross_source;date_gap_20_60;missing_round;multi_round
+pitchbook,228,452981-25T,Polith Labs,TD0429,TC0178,seed,True,,amount_mismatch;cross_source;date_gap_20_60;missing_website;multi_round
+pitchbook,229,801358-93T,Zanos Foundation,TD0649,TC0270,seed,True,,amount_mismatch;cross_source;date_gap_20_60
+pitchbook,230,610483-83T,Polis Network,TD0423,TC0177,series B,True,,has_extension;multi_round
+pitchbook,231,606337-36T,Fyria Technologies,TD0157,TC0069,series A,True,,amount_mismatch;cross_source;date_gap_20_60;missing_round;multi_round
+pitchbook,232,128487-90T,Vesyn Labs,TD0579,TC0243,series B,True,,cross_source;multi_round
+pitchbook,233,724982-53T,Arceon Markets,TD0001,TC0001,seed,False,below_threshold,cross_source;multi_round;sub_1m
+pitchbook,234,930280-86T,Uraum Network,TD0559,TC0234,series C,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,235,375917-45T,Kaiara Pay Protocol,TD0267,TC0116,series A,True,,cross_source;date_gap_20_60;multi_round;within_source_dup
+pitchbook,236,977782-26T,Xelum Protocol,TD0613,TC0258,seed,True,,multi_round
+pitchbook,237,358670-97T,"Monia Foundation, Inc.",TD0330,TC0140,series C,True,,cross_source;has_extension;multi_round;name_variant
+pitchbook,238,25420-10T,"Rhyora Technologies, Inc.",TD0486,TC0201,series A,True,,missing_round;name_variant
+pitchbook,239,54003-14T,Myrar DAO,TD0338,TC0143,seed,True,,multi_round
+pitchbook,240,888090-82T,IONARA,TD0218,TC0094,seed,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,241,263860-48T,OBEON,TD0378,TC0162,pre-seed,True,,cross_source;multi_round;name_variant
+pitchbook,242,572277-10T,Kaiis Pay,TD0275,TC0119,seed,True,,cross_source;date_gap_20_60
+pitchbook,243,193652-24T,Lyrex,TD0312,TC0134,series C,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,244,228011-93T,Uraeon Network,TD0547,TC0230,seed,True,,cross_source;multi_round
+pitchbook,245,664736-75T,Rhyum Exchange,TD0488,TC0202,series A,True,,multi_round
+pitchbook,246,91447-88T,Kaiith Foundation,TD0277,TC0120,series A,True,,amount_mismatch;cross_source;multi_round
+pitchbook,247,932436-84T,"Zeros Labs, Inc.",TD0668,TC0280,series B,True,,cross_source;date_gap_20_60;multi_round;name_collision;name_variant
+pitchbook,248,79439-58T,"Obeova Wallet Protocol, Inc.",TD0387,TC0164,series C,True,,multi_round;name_variant
+pitchbook,249,440453-37T,Urayn Protocol,TD0560,TC0235,seed,True,,cross_source;date_gap_20_60
+pitchbook,250,541302-22T,Zanora Foundation,TD0648,TC0269,extension,True,,extension;multi_round
+pitchbook,251,359935-25T,Bryith Technologies,TD0043,TC0020,series A,True,,multi_round
+pitchbook,252,784159-11T,Polara Foundation,TD0416,TC0174,series B,True,,cross_source;date_gap_20_60;missing_round;multi_round
+pitchbook,253,232839-58T,"Solova Labs, Inc.",TD0501,TC0207,series A,True,,multi_round;name_variant
+pitchbook,254,641890-21T,Tesis Foundation,TD0536,TC0226,pre-seed,False,below_threshold,cross_source;date_gap_20_60;multi_round;sub_1m
+pitchbook,255,20068-84T,Gryyn Labs,TD0187,TC0082,M&A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,256,634144-52T,Galis Technologies,TD0171,TC0075,series B,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,257,459192-57T,Corora DAO,TD0064,TC0029,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,258,274051-98T,Uraum Network,TD0556,TC0234,series A,True,,close_rounds;has_extension;multi_round
+pitchbook,259,554807-23T,"Kaiyn Finance, Inc.",TD0284,TC0124,pre-seed,False,below_threshold,missing_website;multi_round;name_variant;sub_1m
+pitchbook,260,996259-83T,Solon,TD0498,TC0206,seed,True,,missing_website;multi_round
+pitchbook,261,169761-24T,Yonos DAO,TD0633,TC0264,series B,True,,cross_source;date_gap_20_60;has_extension;multi_round
+pitchbook,262,158990-25T,Sylyn Labs,TD0520,TC0217,strategic,True,,multi_round
+pitchbook,263,320592-81T,"Ionis Foundation, Inc.",TD0225,TC0097,seed,False,missing_amount,close_rounds;missing_amount;multi_round;name_variant
+pitchbook,264,580512-45T,"Fenon Foundation, Inc.",TD0153,TC0067,pre-seed,False,below_threshold,cross_source;date_gap_20_60;missing_website;name_variant;sub_1m
+pitchbook,265,576579-44T,Yona Finance,TD0617,TC0259,series B,True,,multi_round
+pitchbook,266,267167-68T,Belium Finance,TD0039,TC0018,series A,True,,cross_source;date_gap_20_60;missing_website;multi_round
+pitchbook,267,246682-15T,"Nyxon Labs, Inc.",TD0372,TC0158,series D+,True,,cross_source;multi_round;name_variant
+pitchbook,268,995868-61T,Ioneon Protocol,TD0220,TC0095,pre-seed,False,below_threshold,multi_round;sub_1m
+pitchbook,269,423140-29T,Sylora Finance,TD0513,TC0213,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,270,643069-26T,Zanyn Exchange Finance,TD0651,TC0271,series A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,271,469000-50T,Solex Finance,TD0494,TC0204,series A,True,,multi_round
+pitchbook,272,810432-57T,"Draara Wallet Labs, Inc.",TD0102,TC0044,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+pitchbook,273,171571-96T,Uraon Technologies,TD0553,TC0232,series A,True,,amount_mismatch;cross_source;date_gap_20_60
+pitchbook,274,474116-43T,Talum,TD0528,TC0222,series A,True,,cross_source;date_gap_20_60
+pitchbook,275,152256-58T,Polent,TD0417,TC0175,seed,True,,cross_source;multi_round
+pitchbook,276,165327-85T,Polos Foundation,TD0432,TC0179,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,277,203741-26T,Nyxis Protocol,TD0365,TC0156,series A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,278,375848-99T,Auron Labs,TD0021,TC0011,series A,True,,multi_round
+pitchbook,279,698590-83T,Wynex Foundation,TD0594,TC0249,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,280,606948-34T,Lyris Technologies,TD0318,TC0136,series A,True,,has_extension;missing_round;multi_round
+pitchbook,281,315791-90T,Nyxon,TD0368,TC0158,series A,True,,close_rounds;missing_website;multi_round
+pitchbook,282,406449-89T,Talara,TD0524,TC0218,series B,True,,cross_source;date_gap_20_60;missing_website;multi_round
+pitchbook,283,982137-39T,Pyxis Swap,TD0445,TC0185,series A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,284,30602-93T,Pyxent Finance,TD0438,TC0182,seed,True,,missing_website;multi_round
+pitchbook,285,307214-45T,Novos Exchange DAO,TD0349,TC0150,seed,True,,amount_mismatch;cross_source
+pitchbook,286,841856-38T,"Eona Finance, Inc.",TD0130,TC0056,extension,True,,cross_source;date_gap_20_60;extension;multi_round;name_variant
+pitchbook,287,762562-30T,Uraith,TD0552,TC0231,series C,True,,cross_source;multi_round
+pitchbook,288,743592-81T,Umbos Labs,TD0541,TC0228,series A,False,missing_amount,cross_source;missing_amount;multi_round
+pitchbook,289,469849-61T,Hexent Foundation,TD0201,TC0088,series B,True,,amount_mismatch;cross_source;has_extension;multi_round
+pitchbook,290,110022-81T,"Eonum Labs, Inc.",TD0141,TC0062,pre-seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+pitchbook,291,161141-80T,Bryium Finance,TD0047,TC0021,series D+,True,,close_rounds;multi_round
+pitchbook,292,952120-53T,"Rhyon Protocol, Inc.",TD0483,TC0200,series B,True,,close_rounds;missing_website;multi_round;name_variant
+pitchbook,293,748527-10T,Wynith Labs,TD0597,TC0250,seed,False,below_threshold,cross_source;date_gap_20_60;sub_1m
+pitchbook,294,324227-27T,ORBARA,TD0391,TC0166,series A,True,,multi_round;name_variant;within_source_dup
+pitchbook,295,163607-28T,FENICA,TD0149,TC0065,seed,True,,name_variant
+pitchbook,296,858735-95T,Hexon Markets DAO,TD0205,TC0090,pre-seed,True,,multi_round
+pitchbook,297,528938-88T,Orbis,TD0403,TC0169,series A,True,,close_rounds;missing_website;multi_round
+pitchbook,298,952919-76T,Uraara DAO,TD0543,TC0229,series A,True,,multi_round
+pitchbook,299,63457-75T,Pyxia,TD0442,TC0184,series A,True,,close_rounds;missing_website;multi_round
+pitchbook,300,755647-81T,LYRICA,TD0316,TC0135,series B,True,,amount_mismatch;close_rounds;cross_source;multi_round;name_variant
+pitchbook,301,445771-70T,Polis Network,TD0424,TC0177,extension,True,,cross_source;extension;multi_round
+pitchbook,302,326069-23T,Zanora Foundation,TD0645,TC0269,series A,True,,amount_mismatch;cross_source;date_gap_20_60;missing_website;multi_round
+pitchbook,303,593715-77T,Hexar Protocol,TD0194,TC0086,series A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,304,200706-59T,Bryium Finance,TD0045,TC0021,series B,True,,cross_source;multi_round;within_source_dup
+pitchbook,305,922828-99T,"Arceon Markets Labs, Inc.",TD0002,TC0001,series A,True,,multi_round;name_variant
+pitchbook,306,740650-92T,Aurith Network,TD0018,TC0009,series A,True,,cross_source;has_extension;multi_round
+pitchbook,307,142649-12T,Rhyium,TD0478,TC0198,series A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,308,92507-56T,Sylova Network,TD0516,TC0215,seed,True,,amount_mismatch;cross_source;date_gap_20_60;missing_website;multi_round
+pitchbook,309,355326-98T,Delica Wallet Foundation,TD0080,TC0037,pre-seed,False,below_threshold,missing_round;missing_website;multi_round;sub_1m
+pitchbook,310,659798-14T,ZEROS,TD0665,TC0279,strategic,True,,multi_round;name_collision;name_variant
+pitchbook,311,757385-97T,"Corar Labs, Inc.",TD0054,TC0025,series B,True,,amount_mismatch;close_rounds;cross_source;multi_round;name_variant
+pitchbook,312,434569-31T,Orbium Chain Protocol,TD0406,TC0170,pre-seed,False,below_threshold,cross_source;date_gap_20_60;multi_round;sub_1m
+pitchbook,313,736739-40T,Elyar Markets,TD0123,TC0052,series B,True,,close_rounds;multi_round;name_variant
+pitchbook,314,802217-90T,Vesora,TD0571,TC0241,extension,True,,cross_source;extension;multi_round
+pitchbook,315,270702-15T,Quaar Technologies,TD0451,TC0188,seed,False,below_threshold,cross_source;date_gap_20_60;missing_website;multi_round;sub_1m
+pitchbook,316,187545-46T,Eona Finance,TD0128,TC0056,seed,True,,multi_round
+pitchbook,317,811144-40T,"Ionara Finance, Inc.",TD0219,TC0094,debt,True,,multi_round;name_variant
+pitchbook,318,66352-21T,Corent Markets Labs,TD0060,TC0027,series B,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,319,11296-37T,Polis Network,TD0428,TC0177,M&A,True,,missing_website;multi_round
+pitchbook,320,575093-66T,Orbova DAO,TD0412,TC0173,token sale,True,,multi_round
+pitchbook,321,361339-78T,Galent Network,TD0166,TC0074,debt,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,322,384887-18T,Zeros Labs,TD0666,TC0280,seed,True,,multi_round;name_collision
+pitchbook,323,674635-13T,Rhyyn Technologies,TD0493,TC0203,extension,True,,extension;multi_round
+pitchbook,324,954164-62T,Draix DAO,TD0112,TC0048,token sale,True,,amount_mismatch;cross_source;multi_round
+pitchbook,325,242552-97T,"Rhyyn Technologies, Inc.",TD0489,TC0203,pre-seed,True,,multi_round;name_variant
+pitchbook,326,671762-79T,Vesora,TD0569,TC0241,seed,True,,multi_round
+pitchbook,327,169057-18T,Pyxos Protocol,TD0449,TC0187,pre-seed,False,below_threshold,cross_source;date_gap_20_60;sub_1m
+pitchbook,328,342597-54T,"Delara Foundation, Inc.",TD0078,TC0036,seed,True,,multi_round;name_variant
+pitchbook,329,684844-59T,Hexica Foundation,TD0203,TC0089,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,330,101939-24T,Arcis Finance,TD0006,TC0004,series A,True,,cross_source;multi_round
+pitchbook,331,476018-18T,"Kelar Technologies, Inc.",TD0289,TC0125,series B,True,,cross_source;multi_round;name_variant
+pitchbook,332,672499-15T,Vesix Wallet,TD0567,TC0239,series C,True,,cross_source;multi_round
+pitchbook,333,982042-45T,Rhyyn Technologies,TD0491,TC0203,series A,True,,multi_round
+pitchbook,334,737658-94T,QUAIX,TD0459,TC0191,series B,True,,cross_source;multi_round;name_variant
+pitchbook,335,268152-62T,Lumos DAO,TD0305,TC0132,seed,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round
+pitchbook,336,639402-94T,Monica DAO,TD0333,TC0141,seed,True,,
+pitchbook,337,663026-62T,Sylos Technologies,TD0515,TC0214,series A,True,,amount_mismatch;cross_source
+pitchbook,338,423892-27T,NOVITH,TD0347,TC0148,seed,True,,missing_website;name_variant
+pitchbook,339,261807-67T,Nyxum Labs,TD0375,TC0160,series A,True,,cross_source;multi_round
+pitchbook,340,474328-12T,Uraum Network,TD0558,TC0234,series B,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,341,904643-20T,LYRORA,TD0322,TC0138,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,342,395776-88T,Nyxum Labs,TD0374,TC0160,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,343,336275-77T,Hexyn Foundation,TD0216,TC0092,extension,True,,cross_source;date_gap_20_60;extension;multi_round
+pitchbook,344,96257-33T,"Zanex Technologies, Inc.",TD0636,TC0266,pre-seed,True,,multi_round;name_variant
+pitchbook,345,456390-29T,GALARA,TD0164,TC0073,seed,True,,cross_source;name_variant
+pitchbook,346,561773-42T,Nyxon,TD0371,TC0158,series C,True,,multi_round
+pitchbook,347,218821-76T,Orbon Labs,TD0408,TC0171,pre-seed,False,below_threshold,cross_source;sub_1m
+pitchbook,348,376271-51T,Orbica Technologies,TD0397,TC0168,seed,True,,multi_round
+pitchbook,349,934041-92T,Yonon Finance,TD0624,TC0262,token sale,True,,missing_website;multi_round
+pitchbook,350,445685-23T,Zanium Foundation,TD0640,TC0267,debt,True,,amount_mismatch;cross_source;multi_round
+pitchbook,351,393573-13T,Orbium Chain Protocol,TD0407,TC0170,strategic,True,,cross_source;missing_website;multi_round
+pitchbook,352,820099-97T,Orbica Technologies,TD0399,TC0168,debt,True,,multi_round
+pitchbook,353,282744-17T,Zerix Finance,TD0660,TC0277,seed,True,,close_rounds;cross_source;missing_website;multi_round
+pitchbook,354,802381-15T,Jovent,TD0253,TC0110,extension,True,,cross_source;date_gap_20_60;extension;multi_round
+pitchbook,355,84462-88T,Ionos Technologies,TD0230,TC0099,pre-seed,False,missing_amount,amount_mismatch;cross_source;date_gap_20_60;missing_amount;missing_round;multi_round
+pitchbook,356,559923-76T,Elyar Markets,TD0122,TC0052,series A,True,,close_rounds;multi_round
+pitchbook,357,798949-17T,"Draum DAO, Inc.",TD0114,TC0050,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,358,430250-26T,Quaova Finance,TD0670,TC0281,token sale,True,,cross_source;date_gap_20_60;multi_round;name_collision
+pitchbook,359,804693-64T,Orbex Chain Network,TD0394,TC0167,series A,True,,cross_source;date_gap_20_60;has_extension;multi_round
+pitchbook,360,334205-79T,Tesis Foundation,TD0537,TC0226,seed,True,,cross_source;date_gap_20_60;missing_round;multi_round
+pitchbook,361,277309-54T,"Lumum Network, Inc.",TD0308,TC0133,debt,True,,cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,362,399470-52T,Sylia Protocol,TD0506,TC0210,series A,True,,multi_round
+pitchbook,363,367309-83T,Kaiara Pay Protocol,TD0267,TC0116,series A,True,,cross_source;date_gap_20_60;multi_round;within_source_dup
+pitchbook,364,293185-12T,"Kaiium Labs, Inc.",TD0279,TC0121,series A,True,,multi_round;name_variant
+pitchbook,365,148768-54T,Jovium Labs,TD0256,TC0112,extension,True,,cross_source;extension;multi_round
+pitchbook,366,935935-79T,Zereon Swap Technologies,TD0656,TC0275,seed,False,below_threshold,close_rounds;cross_source;date_gap_20_60;multi_round;sub_1m
+pitchbook,367,368022-28T,Talara,TD0521,TC0218,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;within_source_dup
+pitchbook,368,172730-83T,Polent,TD0418,TC0175,series A,True,,amount_mismatch;cross_source;has_extension;multi_round
+pitchbook,369,104009-76T,Obeora Foundation,TD0381,TC0163,seed,True,,multi_round
+pitchbook,370,655868-34T,TALITH,TD0526,TC0220,series A,True,,name_variant
+pitchbook,371,830392-76T,Draent DAO,TD0106,TC0045,seed,True,,missing_website
+pitchbook,372,256097-54T,Elya Wallet Finance,TD0119,TC0051,pre-seed,True,,cross_source;multi_round;name_collision
+pitchbook,373,652321-25T,Jovos Foundation,TD0258,TC0113,series B,True,,close_rounds;multi_round
+pitchbook,374,844375-62T,Nyxa Finance,TD0354,TC0153,series A,True,,close_rounds;cross_source;has_extension;multi_round
+pitchbook,375,208991-26T,Sylora Finance,TD0514,TC0213,series A,True,,cross_source;missing_round;multi_round
+pitchbook,376,985499-29T,Elya Wallet Finance,TD0120,TC0051,seed,True,,cross_source;date_gap_20_60;multi_round;name_collision
+pitchbook,377,283652-48T,Galis Technologies,TD0169,TC0075,series A,True,,cross_source;missing_website;multi_round
+pitchbook,378,638258-45T,Belica Swap,TD0034,TC0016,series B,True,,cross_source;multi_round
+pitchbook,379,23353-95T,Delis,TD0086,TC0038,series A,True,,multi_round
+pitchbook,380,906086-88T,Draora Technologies,TD0113,TC0049,pre-seed,False,below_threshold,cross_source;date_gap_20_60;sub_1m
+pitchbook,381,623115-67T,Pyxis Swap,TD0444,TC0185,seed,True,,multi_round
+pitchbook,382,527216-33T,ZERIX,TD0661,TC0277,series A,True,,close_rounds;missing_website;multi_round;name_variant
+pitchbook,383,878235-10T,Obeora Foundation,TD0383,TC0163,series B,True,,close_rounds;cross_source;multi_round
+pitchbook,384,953245-42T,Hexon Markets DAO,TD0207,TC0090,series A,True,,multi_round
+pitchbook,385,348713-16T,Orbara Foundation,TD0392,TC0166,series B,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,386,588492-30T,Jovent,TD0250,TC0110,series A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,387,920015-89T,Delica Wallet Foundation,TD0082,TC0037,series A,True,,cross_source;date_gap_20_60;has_extension;multi_round
+pitchbook,388,266949-19T,Bryium Finance,TD0048,TC0021,series D+,True,,cross_source;multi_round
+pitchbook,389,990363-54T,Yonos DAO,TD0631,TC0264,seed,True,,cross_source;date_gap_20_60;missing_round;multi_round
+pitchbook,390,600648-60T,Halia Protocol,TD0191,TC0084,pre-seed,True,,cross_source
+pitchbook,391,434832-43T,"Yonum Labs, Inc.",TD0635,TC0265,seed,True,,cross_source;name_variant
+pitchbook,392,249357-69T,"Nyxa Finance, Inc.",TD0353,TC0153,seed,True,,close_rounds;cross_source;multi_round;name_variant;within_source_dup
+pitchbook,393,954843-86T,POLEX,TD0420,TC0176,seed,True,,amount_mismatch;cross_source;missing_website;name_variant
+pitchbook,394,660925-44T,ORBORA,TD0409,TC0172,pre-seed,False,below_threshold,amount_mismatch;cross_source;date_gap_20_60;multi_round;name_variant;sub_1m
+pitchbook,395,497802-57T,"Lyrica Foundation, Inc.",TD0315,TC0135,extension,True,,cross_source;date_gap_20_60;extension;multi_round;name_variant
+pitchbook,396,478383-90T,"Kaieon Network, Inc.",TD0270,TC0117,seed,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,397,331531-43T,Jovium Labs,TD0255,TC0112,series A,True,,cross_source;has_extension;missing_website;multi_round
+pitchbook,398,422742-37T,Aurova Foundation,TD0026,TC0013,series C,True,,cross_source;date_gap_20_60;has_extension;multi_round
+pitchbook,399,34647-12T,Kaiyn Finance,TD0286,TC0124,series A,True,,cross_source;multi_round
+pitchbook,400,297492-90T,Fenis DAO,TD0152,TC0066,series B,True,,cross_source;date_gap_20_60;missing_website;multi_round
+pitchbook,401,595645-41T,Delica Wallet Foundation,TD0081,TC0037,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,402,935246-36T,Elyon Markets Protocol,TD0127,TC0055,seed,True,,cross_source;date_gap_20_60;missing_website
+pitchbook,403,224217-23T,"Delora Finance, Inc.",TD0096,TC0041,pre-seed,True,,cross_source;multi_round;name_variant
+pitchbook,404,716956-37T,Kaiith Foundation,TD0276,TC0120,seed,True,,amount_mismatch;cross_source;multi_round
+pitchbook,405,646118-78T,XELUM,TD0614,TC0258,series A,True,,cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,406,857000-67T,"Rhyent DAO, Inc.",TD0476,TC0197,series A,True,,cross_source;multi_round;name_variant
+pitchbook,407,558759-57T,Gryon,TD0183,TC0080,series A,True,,multi_round
+pitchbook,408,428259-27T,Jovent,TD0249,TC0110,seed,True,,multi_round
+pitchbook,409,125159-44T,Novova Technologies,TD0350,TC0151,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,410,879269-14T,Wynos Protocol,TD0603,TC0253,seed,False,below_threshold,cross_source;date_gap_20_60;multi_round;sub_1m
+pitchbook,411,301819-20T,Monix DAO,TD0336,TC0142,series B,True,,cross_source;has_extension;multi_round
+pitchbook,412,919478-35T,Hexon Markets,TD0208,TC0090,series B,True,,cross_source;multi_round;name_variant;within_source_dup
+pitchbook,413,834724-26T,"Xelis Foundation, Inc.",TD0611,TC0256,strategic,True,,cross_source;multi_round;name_variant
+pitchbook,414,142559-10T,Rhyon Protocol,TD0482,TC0200,series A,True,,cross_source;date_gap_20_60;missing_website;multi_round
+pitchbook,415,817584-38T,"Vesum Technologies, Inc.",TD0576,TC0242,series C,True,,close_rounds;cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,416,598207-45T,Cynova Pay,TD0075,TC0035,series A,True,,cross_source;date_gap_20_60;has_extension;multi_round
+pitchbook,417,492576-16T,Delix Wallet Network,TD0094,TC0040,debt,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,418,819539-38T,Nyxon,TD0369,TC0158,series B,True,,close_rounds;cross_source;date_gap_20_60;has_extension;multi_round
+pitchbook,419,503161-37T,NOVIA,TD0343,TC0146,pre-seed,True,,multi_round;name_variant
+pitchbook,420,298671-86T,Gryium Markets Finance,TD0181,TC0079,series B,True,,multi_round
+pitchbook,421,549484-29T,Rava Pay DAO,TD0468,TC0194,series A,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,422,338686-75T,Kaiara Pay Protocol,TD0268,TC0116,series B,True,,multi_round
+pitchbook,423,512467-66T,Vexos Foundation,TD0588,TC0247,seed,True,,cross_source;multi_round
+pitchbook,424,887885-38T,Arcix Labs,TD0008,TC0005,pre-seed,False,missing_amount,missing_amount
+pitchbook,425,12990-61T,Quaeon Network,TD0453,TC0189,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round
+pitchbook,426,648727-44T,Gryyn Labs,TD0186,TC0082,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,427,240697-94T,Sylyn Labs,TD0519,TC0217,series A,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round
+pitchbook,428,530526-61T,Quaova Finance,TD0669,TC0281,series A,True,,missing_website;multi_round;name_collision
+pitchbook,429,880071-35T,Talium Technologies,TD0527,TC0221,seed,True,,cross_source
+pitchbook,430,714282-57T,Kelith Network,TD0297,TC0128,series A,True,,missing_round
+pitchbook,431,196076-57T,Wynum Finance,TD0607,TC0254,series A,True,,multi_round
+pitchbook,432,493287-31T,Nyxex,TD0361,TC0155,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,433,971323-95T,"Rava Pay DAO, Inc.",TD0467,TC0194,seed,False,missing_amount,cross_source;missing_amount;multi_round;name_variant
+pitchbook,434,21510-49T,CORA,TD0051,TC0024,seed,True,,cross_source;date_gap_20_60;missing_website;name_variant
+pitchbook,435,846071-11T,"Sylara Labs, Inc.",TD0504,TC0209,M&A,True,,cross_source;multi_round;name_variant
+pitchbook,436,232675-31T,Monix DAO,TD0337,TC0142,extension,True,,cross_source;extension;multi_round
+pitchbook,437,490687-15T,Galent Network,TD0168,TC0074,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,438,162096-86T,Kaium Foundation,TD0283,TC0123,seed,True,,missing_website
+pitchbook,439,774049-54T,VEXA,TD0582,TC0244,series A,True,,cross_source;date_gap_20_60;missing_round;multi_round;name_variant
+pitchbook,440,250694-51T,Quaum Technologies,TD0466,TC0193,seed,True,,cross_source;date_gap_20_60
+pitchbook,441,321166-25T,Eonyn Foundation,TD0144,TC0063,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,442,531786-46T,Iriar,TD0236,TC0102,seed,True,,cross_source
+pitchbook,443,860297-94T,Ionum Labs,TD0235,TC0101,seed,True,,cross_source
+pitchbook,444,459788-41T,Belex Labs,TD0030,TC0015,extension,True,,cross_source;date_gap_20_60;extension;multi_round
+pitchbook,445,950770-38T,Hexon Markets DAO,TD0206,TC0090,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,446,964958-74T,"Quaova Protocol, Inc.",TD0460,TC0192,series A,True,,has_extension;multi_round;name_collision;name_variant
+pitchbook,447,238767-25T,Sylis Network,TD0512,TC0212,extension,True,,cross_source;date_gap_20_60;extension;multi_round
+pitchbook,448,212698-33T,Vesix Wallet,TD0565,TC0239,series A,True,,cross_source;multi_round
+pitchbook,449,421970-22T,Delica Wallet Foundation,TD0084,TC0037,series B,True,,amount_mismatch;cross_source;date_gap_20_60;has_extension;multi_round
+pitchbook,450,947159-70T,"Hexyn Foundation, Inc.",TD0214,TC0092,extension,True,,extension;multi_round;name_variant
+pitchbook,451,856450-42T,Wynora Finance,TD0599,TC0252,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,452,841377-28T,Fyris Chain Labs,TD0161,TC0071,seed,True,,missing_website;multi_round
+pitchbook,453,595410-24T,Hexar Protocol,TD0196,TC0086,series C,True,,close_rounds;multi_round
+pitchbook,454,702325-31T,Sylia Protocol,TD0505,TC0210,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round
+pitchbook,455,542599-52T,Delica Wallet Foundation,TD0083,TC0037,extension,True,,cross_source;extension;multi_round
+pitchbook,456,99870-58T,Arcar Foundation,TD0000,TC0000,series A,True,,
+pitchbook,457,72788-11T,"Lumos DAO, Inc.",TD0304,TC0132,debt,True,,cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,458,20703-96T,Sylis Network,TD0510,TC0212,seed,True,,multi_round
+pitchbook,459,28276-82T,Polova Exchange Labs,TD0434,TC0180,series A,True,,close_rounds;multi_round
+pitchbook,460,222868-29T,Jovent,TD0252,TC0110,series B,True,,has_extension;multi_round
+pitchbook,461,987875-10T,Orbova DAO,TD0413,TC0173,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,462,707888-60T,Yonora Technologies,TD0627,TC0263,pre-seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,463,781889-53T,Belos Markets Protocol,TD0041,TC0019,seed,True,,missing_website;multi_round
+pitchbook,464,481366-30T,Ravova Foundation,TD0470,TC0195,series B,True,,has_extension;multi_round
+pitchbook,465,950823-55T,Uraara DAO,TD0545,TC0229,debt,True,,missing_website;multi_round
+pitchbook,466,150972-52T,Uraith,TD0550,TC0231,series A,True,,multi_round
+pitchbook,467,424751-32T,Kaieon Network,TD0271,TC0117,series A,True,,cross_source;date_gap_20_60;missing_website;multi_round
+pitchbook,468,225093-96T,Lumos DAO,TD0306,TC0132,token sale,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,469,961413-59T,Obeova Wallet Protocol,TD0386,TC0164,series B,True,,cross_source;date_gap_20_60;missing_round;multi_round
+pitchbook,470,760168-22T,Talara,TD0521,TC0218,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;within_source_dup
+pitchbook,471,633438-52T,Wynum Finance,TD0608,TC0254,series B,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,472,915986-77T,Nyxora Labs,TD0373,TC0159,pre-seed,False,below_threshold,sub_1m
+pitchbook,473,19301-69T,Draum DAO,TD0117,TC0050,extension,True,,close_rounds;extension;multi_round
+pitchbook,474,928797-83T,Arcex Network,TD0004,TC0002,series B,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,475,373108-97T,GALENT,TD0165,TC0074,pre-seed,False,below_threshold,multi_round;name_variant;sub_1m
+pitchbook,476,71255-59T,Jova,TD0246,TC0109,series A,True,,missing_website;multi_round
+pitchbook,477,116441-44T,"Lyrex Labs, Inc.",TD0311,TC0134,series B,True,,cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,478,851811-88T,Eonyn Foundation,TD0145,TC0063,series A,True,,multi_round
+pitchbook,479,165363-13T,Draa DAO,TD0098,TC0042,pre-seed,False,below_threshold,missing_website;sub_1m
+pitchbook,480,31622-12T,Yonix Network,TD0619,TC0261,series A,True,,multi_round
+pitchbook,481,402441-11T,Yonora Technologies,TD0629,TC0263,debt,True,,multi_round
+pitchbook,482,926622-69T,Corent Markets Labs,TD0058,TC0027,strategic,True,,multi_round
+pitchbook,483,796716-67T,Orbex Chain Network,TD0395,TC0167,extension,True,,extension;missing_website;multi_round
+pitchbook,484,85312-77T,Arcora Protocol,TD0010,TC0006,series A,True,,close_rounds;cross_source;multi_round
+pitchbook,485,578087-32T,Orbis,TD0405,TC0169,series C,True,,missing_round;missing_website;multi_round
+pitchbook,486,526377-61T,Kaieon Network,TD0272,TC0117,series B,True,,cross_source;multi_round
+pitchbook,487,315385-64T,Eonova Network,TD0140,TC0061,series A,True,,
+pitchbook,488,566361-90T,Jovent,TD0251,TC0110,debt,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,489,141531-65T,Zerora Wallet Finance,TD0662,TC0278,seed,True,,missing_round;multi_round
+pitchbook,490,588614-53T,Zanora Foundation,TD0647,TC0269,series B,True,,close_rounds;cross_source;has_extension;multi_round
+pitchbook,491,157390-10T,"Draara Wallet Labs, Inc.",TD0104,TC0044,extension,True,,extension;missing_website;multi_round;name_variant
+pitchbook,492,489989-93T,Hexara Network,TD0199,TC0087,extension,True,,extension;multi_round
+pitchbook,493,707644-81T,"Delith Protocol, Inc.",TD0091,TC0039,series B,True,,amount_mismatch;cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,494,54351-42T,"Pyxent Finance, Inc.",TD0439,TC0182,series A,True,,multi_round;name_variant
+pitchbook,495,455914-71T,Yonix Network,TD0621,TC0261,extension,True,,cross_source;extension;multi_round
+pitchbook,496,650204-67T,Pyxeon,TD0441,TC0183,series A,True,,cross_source;multi_round
+pitchbook,497,314066-77T,Umbos Labs,TD0539,TC0228,pre-seed,True,,close_rounds;cross_source;multi_round
+pitchbook,498,498337-67T,Hexara Network,TD0197,TC0087,seed,True,,close_rounds;missing_website;multi_round
+pitchbook,499,12914-60T,Solova Labs,TD0500,TC0207,seed,True,,multi_round
+pitchbook,500,495175-74T,Rhyyn Technologies,TD0492,TC0203,series B,True,,cross_source;date_gap_20_60;has_extension;multi_round
+pitchbook,501,956495-59T,"Arcia Protocol, Inc.",TD0005,TC0003,series A,True,,cross_source;missing_website;name_variant
+pitchbook,502,791853-40T,Draum DAO,TD0115,TC0050,series A,True,,close_rounds;multi_round
+pitchbook,503,339861-21T,Corar Labs,TD0052,TC0025,seed,True,,multi_round
+pitchbook,504,700881-70T,Arcex Network,TD0003,TC0002,series A,True,,multi_round
+pitchbook,505,342386-37T,Wynora Finance,TD0601,TC0252,series B,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,506,166580-19T,"Mona Labs, Inc.",TD0327,TC0139,seed,True,,cross_source;date_gap_20_60;missing_website;multi_round;name_variant
+pitchbook,507,353609-72T,Vexara Network,TD0584,TC0245,series A,True,,close_rounds;cross_source;date_gap_20_60;multi_round
+pitchbook,508,480239-53T,URAEON,TD0549,TC0230,extension,True,,cross_source;extension;multi_round;name_variant
+pitchbook,509,409677-82T,Quais Network,TD0454,TC0190,seed,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,510,783874-37T,"Nyxa Finance, Inc.",TD0353,TC0153,seed,True,,close_rounds;cross_source;multi_round;name_variant;within_source_dup
+pitchbook,511,907555-72T,Ionia Foundation,TD0224,TC0096,debt,True,,multi_round
+pitchbook,512,336619-80T,MYREX,TD0341,TC0144,series A,True,,cross_source;name_variant
+pitchbook,513,431769-26T,Jova,TD0248,TC0109,series C,True,,close_rounds;multi_round
+pitchbook,514,216612-10T,"Sylis Network, Inc.",TD0511,TC0212,series A,True,,cross_source;date_gap_20_60;has_extension;missing_website;multi_round;name_variant
+pitchbook,515,598521-10T,Polova Exchange Labs,TD0435,TC0180,token sale,True,,close_rounds;multi_round
+pitchbook,516,530246-56T,"Kelent Network, Inc.",TD0292,TC0126,series C,True,,multi_round;name_variant;within_source_dup
+pitchbook,517,167242-61T,Nyxis Protocol,TD0364,TC0156,token sale,True,,cross_source;multi_round
+pitchbook,518,750464-83T,Obeon Finance,TD0380,TC0162,M&A,True,,cross_source;multi_round
+pitchbook,519,234549-12T,Nyxa Finance,TD0358,TC0153,extension,True,,cross_source;extension;multi_round
+pitchbook,520,62427-20T,Jovum Protocol,TD0259,TC0114,seed,True,,
+pitchbook,521,55727-44T,VESEX,TD0561,TC0236,pre-seed,True,,cross_source;date_gap_20_60;name_variant
+pitchbook,522,638850-57T,Ionova Protocol,TD0233,TC0100,seed,True,,missing_website;multi_round
+pitchbook,523,318617-69T,Cynos Foundation,TD0072,TC0034,seed,True,,cross_source;missing_website;multi_round
+pitchbook,524,696907-59T,XELIS,TD0610,TC0256,seed,True,,cross_source;date_gap_20_60;multi_round;name_variant
+pitchbook,525,180651-69T,Fyrica Wallet Foundation,TD0159,TC0070,series A,True,,close_rounds;cross_source;date_gap_20_60;multi_round
+pitchbook,526,12188-70T,Lyrora Protocol,TD0323,TC0138,series A,True,,multi_round
+pitchbook,527,290357-16T,Auron Labs,TD0022,TC0011,series B,True,,cross_source;date_gap_20_60;multi_round
+pitchbook,528,719752-62T,Gryia Protocol,TD0178,TC0078,series C,True,,amount_mismatch;cross_source;date_gap_20_60;missing_website;multi_round
+pitchbook,529,326212-89T,Bryium Finance,TD0044,TC0021,series A,True,,multi_round

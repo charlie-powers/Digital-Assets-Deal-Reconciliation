@@ -1,0 +1,38 @@
+# =============================================================================
+# General app settings.
+# Paths are relative to the project root unless absolute ("~" is expanded).
+# Environment-variable overrides (handy for testing):
+#   DEALRECON_DATA_SOURCE  -> data_source
+#   DEALRECON_DB           -> paths.database
+# =============================================================================
+
+# Which input folder to ingest:
+#   sample -> data/sample/  (committed synthetic data, for development and tests)
+#   raw    -> data/raw/     (real Block / PitchBook exports; git-ignored)
+data_source: sample
+
+paths:
+  sample_dir: data/sample
+  raw_dir: data/raw
+  # Ingested files are converted to Parquet here (git-ignored).
+  parquet_dir: data/parquet
+  # The single DuckDB database file (git-ignored).
+  # NOTE: if this folder syncs via OneDrive/SharePoint and you see "file is in use"
+  # errors, point this at a non-synced location, e.g. ~/dealrecon/reconciliation.duckdb
+  database: data/reconciliation.duckdb
+  # Manual review decisions are exported here (COMMITTED to git). The file holds only
+  # source_row_ids, decision, timestamp and note -- no deal data. Whenever the database
+  # is opened, decisions in this file that the database lacks are loaded, so a fresh
+  # setup re-applies all prior review work. Set to null to disable.
+  review_decisions: data/review_decisions.csv
+
+ingest:
+  # Deals below this size (USD) are excluded from matching. Rows are still kept in
+  # raw_deals / normalized_deals with included = false and a drop_reason.
+  min_amount_usd: 1000000
+
+merge:
+  # When one deal has rows from several sources, the merged value (close date,
+  # amount, round type, company name) is taken from the first source in this list
+  # that has a value. date_source on the deal records which one was used.
+  source_priority: [pitchbook, block]

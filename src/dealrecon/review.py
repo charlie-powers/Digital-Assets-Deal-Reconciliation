@@ -1,0 +1,67 @@
+"""Manual review decisions.
+
+record_decision() is what the review-queue buttons call:
+  1. append to review_log
+  2. rewrite the committed export data/review_decisions.csv (ids + decision only;
+     see decisions_file.py)
+  3. update match_candidates.status for that pair
+  4. rebuild deals / deal_sources / companies so the change is visible immediately
+
+Decisions: confirmed | rejected | skipped | reset (reset = undo, back to the algorithm).
+"""
+
+from __future__ import annotations
+
+import getpass
+from datetime import datetime
+
+import duckdb
+
+from dealrecon.clustering import build_deals_and_companies
+from dealrecon.config import AppConfig
+from dealrecon.decisions_file import export_review_decisions
+
+DECISIONS = ("confirmed", "rejected", "skipped", "reset")
+LOG_COLUMNS = ["source_row_id_a", "source_row_id_b", "decision", "note", "reviewer",
+               "algo_status", "total_score", "decided_at"]
+
+
+def _default_reviewer() -> str:
+    try:
+        return getpass.getuser()
+    except Exception:
+        return "unknown"
+
+
+def record_decision(con: duckdb.DuckDBPyConnection, cfg: AppConfig, pair_id: str, decision: str,
+                    note: str | None = None, reviewer: str | None = None, rebuild: bool = True) -> None:
+    """Log a manual decision for one candidate pair and apply it."""
+    if decision not in DECISIONS:
+        raise ValueError(f"decision must be one of {DECISIONS}")
+    pair = con.execute("""
+        SELECT source_row_id_a, source_row_id_b, algo_status, total_score
+        FROM match_candidates WHERE pair_id = ?
+    """, [pair_id]).fetchone()
+    if pair is None:
+        raise KeyError(f"unknown pair_id {pair_id}")
+
+    # reviewer / algo_status / total_score stay in the local database only;
+    # they are NOT written to the committed CSV.
+    row = {
+        "source_row_id_a": pair[0], "source_row_id_b": pair[1], "decision": decision,
+        "note": (note or "").strip() or None, "reviewer": reviewer or _default_reviewer(),
+        "algo_status": pair[2], "total_score": pair[3], "decided_at": datetime.now(),
+    }
+    con.execute(f"INSERT INTO review_log ({', '.join(LOG_COLUMNS)}) VALUES ({', '.join('?' * len(LOG_COLUMNS))})",
+                [row[c] for c in LOG_COLUMNS])
+    if decision != "skipped":
+        export_review_decisions(con, cfg.review_decisions)
+
+    if decision in ("confirmed", "rejected"):
+        con.execute("UPDATE match_candidates SET status = ?, decided_by = 'manual' WHERE pair_id = ?",
+                    [decision, pair_id])
+    elif decision == "reset":
+        con.execute("UPDATE match_candidates SET status = algo_status, decided_by = 'algorithm' WHERE pair_id = ?",
+                    [pair_id])
+    if rebuild and decision != "skipped":
+        build_deals_and_companies(con, cfg)

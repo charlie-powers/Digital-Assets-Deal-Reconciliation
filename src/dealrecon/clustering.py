@@ -1,0 +1,250 @@
+"""Clustering: matched pairs -> deals (+ deal_sources) -> companies.
+
+DEALS
+  Union-find over pairs whose status is 'confirmed' (manual) or 'auto_merged'.
+  * Confirmed pairs are applied first, then auto-merged pairs by descending score.
+  * A union is skipped if it would put two rows a reviewer marked "Not a match"
+    into one deal (cannot-link), even transitively.
+  * For auto-merged pairs only, a union is also skipped if it would mix two
+    different known round types in one deal (transitive-chain guard).
+  Every included row not linked to anything becomes a single-source deal.
+
+  deal_id  = "D" + sha1(smallest source_row_id in the cluster)[:12]
+             -> stable across reruns as long as that row is still in the cluster.
+  Merged values come from the first source in settings.merge.source_priority that
+  has them. close_date prefers a real close date; date_source says where it came
+  from; date_diff_days is the spread of dates across the deal's source rows.
+
+COMPANIES
+  * Deals with a website domain: one company per domain.
+  * Deals without a domain: attached to the domain company with the same
+    normalized name if exactly one exists; otherwise grouped by normalized name.
+  company_id = "C" + sha1("domain:<domain>" or "name:<normalized name>")[:12]
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+from collections import Counter, defaultdict
+from typing import Any
+
+import duckdb
+import pandas as pd
+
+from dealrecon.config import AppConfig
+from dealrecon.db import replace_table
+from dealrecon.normalize import Normalizer
+
+log = logging.getLogger(__name__)
+
+UNKNOWN = "unknown"
+
+
+def _hash_id(prefix: str, key: str) -> str:
+    return prefix + hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
+
+
+class ConstrainedUnionFind:
+    """Union-find that tracks members, cannot-link pairs and known round types."""
+
+    def __init__(self, items: list[str], rounds: dict[str, str | None], cannot_link: list[tuple[str, str]]):
+        self.parent = {i: i for i in items}
+        self.members = {i: {i} for i in items}
+        self.rounds = {i: ({rounds[i]} if rounds.get(i) else set()) for i in items}
+        self.cannot: dict[str, set[str]] = defaultdict(set)
+        for a, b in cannot_link:
+            self.cannot[a].add(b)
+            self.cannot[b].add(a)
+        self.skipped_cannot_link = 0
+        self.skipped_round_guard = 0
+
+    def find(self, x: str) -> str:
+        root = x
+        while self.parent[root] != root:
+            root = self.parent[root]
+        while self.parent[x] != root:  # path compression
+            self.parent[x], x = root, self.parent[x]
+        return root
+
+    def union(self, a: str, b: str, round_guard: bool) -> bool:
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb:
+            return False
+        small, big = (ra, rb) if len(self.members[ra]) <= len(self.members[rb]) else (rb, ra)
+        for x in self.members[small]:
+            if any(self.find(y) == big for y in self.cannot.get(x, ())):
+                self.skipped_cannot_link += 1
+                return False
+        if round_guard and self.rounds[small] and self.rounds[big] and self.rounds[small] != self.rounds[big]:
+            self.skipped_round_guard += 1
+            return False
+        self.parent[small] = big
+        self.members[big] |= self.members.pop(small)
+        self.rounds[big] |= self.rounds.pop(small)
+        return True
+
+
+def cluster_rows(rows: pd.DataFrame, pairs: pd.DataFrame) -> tuple[dict[str, str], dict[str, int]]:
+    """Map each source_row_id to a cluster root. Returns (row -> root, stats)."""
+    known_round = {
+        r.source_row_id: (None if r.is_extension or r.round_type_normalized == UNKNOWN else r.round_type_normalized)
+        for r in rows.itertuples(index=False)
+    }
+    manual_reject = pairs[(pairs["status"] == "rejected") & (pairs["decided_by"] == "manual")]
+    uf = ConstrainedUnionFind(rows["source_row_id"].tolist(), known_round,
+                              list(zip(manual_reject["source_row_id_a"], manual_reject["source_row_id_b"])))
+    valid = set(uf.parent)
+    links = pairs[pairs["status"].isin(["confirmed", "auto_merged"])].copy()
+    links["_order"] = (links["status"] != "confirmed").astype(int)
+    links = links.sort_values(["_order", "total_score", "pair_id"], ascending=[True, False, True])
+    applied = 0
+    for r in links.itertuples(index=False):
+        if r.source_row_id_a in valid and r.source_row_id_b in valid:
+            applied += uf.union(r.source_row_id_a, r.source_row_id_b, round_guard=(r.status == "auto_merged"))
+    mapping = {i: uf.find(i) for i in valid}
+    return mapping, {"links_applied": int(applied), "skipped_cannot_link": uf.skipped_cannot_link,
+                     "skipped_round_guard": uf.skipped_round_guard}
+
+
+def _merge_investors(values: list[Any], norm: Normalizer) -> str | None:
+    """Union of lead investors across rows, de-duplicated on the normalized name."""
+    seen, out = set(), []
+    for v in values:
+        if not isinstance(v, str):
+            continue
+        for part in re.split(norm.investor_split, v):
+            part = part.strip()
+            key = "|".join(norm.investors(part))
+            if part and key and key not in seen:
+                seen.add(key)
+                out.append(part)
+    return "; ".join(out) or None
+
+
+def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> dict[str, Any]:
+    """Rebuild deals, deal_sources and companies from match_candidates."""
+    rows = con.execute("SELECT * FROM normalized_deals WHERE included").df()
+    pairs = con.execute("""
+        SELECT pair_id, source_row_id_a, source_row_id_b, status, decided_by, total_score
+        FROM match_candidates
+    """).df()
+    norm = Normalizer(cfg.normalization)
+
+    mapping, cstats = cluster_rows(rows, pairs)
+    rows["_root"] = rows["source_row_id"].map(mapping)
+    prio = {s: i for i, s in enumerate(cfg.source_priority)}
+    rows["_prio"] = rows["source"].map(prio).fillna(len(prio))
+    rows = rows.sort_values(["_root", "_prio", "source_row_id"])
+
+    deal_records, source_records = [], []
+    for root, g in rows.groupby("_root", sort=False):
+        deal_id = _hash_id("D", g["source_row_id"].min())
+        primary = g.iloc[0]
+
+        known = g[g["round_type_normalized"] != UNKNOWN]
+        rnd_row = known.iloc[0] if len(known) else primary
+
+        with_close = g[g["close_date"].notna()]
+        if len(with_close):
+            close_date, date_source = with_close.iloc[0]["close_date"], with_close.iloc[0]["source"]
+        else:
+            close_date, date_source = primary["match_date"], f"{primary['source']}:announce_date"
+
+        dates = pd.to_datetime(g["match_date"])
+        amounts = g["amount_usd"].astype(float)
+        deal_records.append({
+            "deal_id": deal_id,
+            "tmp_root": root,
+            "tmp_names": set(g["company_name_normalized"].dropna()),
+            "tmp_domain": (Counter(g["website_domain"].dropna()).most_common(1) or [(None, 0)])[0][0],
+            "company_name": primary["company_name"],
+            "round_type": rnd_row["round_type_normalized"],
+            "is_extension": bool(rnd_row["is_extension"]),
+            "amount_usd": float(primary["amount_usd"]),
+            "close_date": close_date,
+            "date_source": date_source,
+            "date_diff_days": int((dates.max() - dates.min()).days),
+            "amount_diff_pct": float((amounts.max() - amounts.min()) / amounts.max() * 100) if amounts.max() else 0.0,
+            "lead_investors": _merge_investors(g["lead_investors"].tolist(), norm),
+            "source_coverage": "+".join(sorted(g["source"].unique())),
+            "n_source_rows": len(g),
+        })
+        for j, r in enumerate(g.itertuples(index=False)):
+            source_records.append({
+                "deal_id": deal_id, "source": r.source, "source_row_id": r.source_row_id,
+                "company_name": r.company_name, "round_type": r.round_type,
+                "round_type_normalized": r.round_type_normalized, "amount_usd": r.amount_usd,
+                "close_date": r.close_date, "announce_date": r.announce_date,
+                "lead_investors": r.lead_investors, "source_category": r.source_category,
+                "is_primary": j == 0,
+            })
+
+    deals = pd.DataFrame(deal_records)
+    deal_sources = pd.DataFrame(source_records)
+    companies, deals = _build_companies(deals, deal_sources, prio)
+
+    replace_table(con, "deals", deals.drop(columns=["tmp_root", "tmp_names", "tmp_domain"]))
+    replace_table(con, "deal_sources", deal_sources)
+    replace_table(con, "companies", companies)
+
+    coverage = deals["source_coverage"].value_counts().to_dict() if len(deals) else {}
+    return {"deals": len(deals), "companies": len(companies),
+            "coverage": {k: int(v) for k, v in coverage.items()}, **cstats}
+
+
+def _build_companies(deals: pd.DataFrame, deal_sources: pd.DataFrame,
+                     prio: dict[str, int]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Assign company_id to deals and build the companies table."""
+    if deals.empty:
+        return pd.DataFrame(), deals.assign(company_id=None)
+
+    # normalized name -> set of domains seen on deals with that name
+    name_to_domains: dict[str, set[str]] = defaultdict(set)
+    for d in deals.itertuples(index=False):
+        if d.tmp_domain:
+            for n in d.tmp_names:
+                name_to_domains[n].add(d.tmp_domain)
+
+    keys = []
+    for d in deals.itertuples(index=False):
+        if d.tmp_domain:
+            keys.append(f"domain:{d.tmp_domain}")
+            continue
+        candidates = set().union(*(name_to_domains.get(n, set()) for n in d.tmp_names)) if d.tmp_names else set()
+        if len(candidates) == 1:
+            keys.append(f"domain:{next(iter(candidates))}")
+        else:
+            keys.append(f"name:{min(d.tmp_names) if d.tmp_names else d.deal_id}")
+    deals = deals.copy()
+    deals["tmp_company_key"] = keys
+    deals["company_id"] = [_hash_id("C", k) for k in keys]
+
+    # Canonical name: most frequent raw name across the company's source rows;
+    # ties go to the higher-priority source.
+    ds = deal_sources.merge(deals[["deal_id", "company_id"]], on="deal_id")
+    ds["_prio"] = ds["source"].map(prio).fillna(len(prio))
+    name_counts = (ds.groupby(["company_id", "company_name"])
+                   .agg(n=("deal_id", "size"), p=("_prio", "min")).reset_index()
+                   .sort_values(["company_id", "n", "p"], ascending=[True, False, True])
+                   .drop_duplicates("company_id"))
+    canonical = dict(zip(name_counts["company_id"], name_counts["company_name"]))
+
+    companies = deals.groupby("company_id").agg(
+        tmp_company_key=("tmp_company_key", "first"),
+        n_deals=("deal_id", "size"),
+        first_deal_date=("close_date", "min"),
+        last_deal_date=("close_date", "max"),
+        total_raised_usd=("amount_usd", "sum"),
+    ).reset_index()
+    companies["canonical_name"] = companies["company_id"].map(canonical)
+    companies["website_domain"] = companies["tmp_company_key"].map(
+        lambda k: k.split(":", 1)[1] if k.startswith("domain:") else None)
+    names = deals.groupby("company_id")["tmp_names"].agg(lambda s: min(set().union(*s)) if set().union(*s) else None)
+    companies["company_name_normalized"] = companies["company_id"].map(names)
+    companies["primary_sub_industry_id"] = None
+    companies["secondary_tags"] = None
+    deals = deals.drop(columns=["tmp_company_key"])
+    deals["company_name"] = deals["company_id"].map(canonical)
+    return companies.drop(columns=["tmp_company_key"]), deals

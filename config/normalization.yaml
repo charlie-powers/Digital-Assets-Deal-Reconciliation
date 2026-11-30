@@ -1,0 +1,141 @@
+# =============================================================================
+# Normalization rules: company names, websites, round types, investors.
+# Changes here take effect on the next "Run ingest + matching".
+# =============================================================================
+
+company_name:
+  # Trailing words removed from names before matching, repeatedly from the end,
+  # always keeping at least one word. Matching is on whole words after punctuation
+  # is stripped, so "io" / "xyz" / "com" cover "Foo.io", "foo.xyz", "Foo.com".
+  # "Foo Labs, Inc." -> "foo";  "Foo Protocol" -> "foo";  "foo.xyz" -> "foo"
+  strip_suffixes:
+    # legal forms
+    - inc
+    - incorporated
+    - llc
+    - ltd
+    - limited
+    - corp
+    - corporation
+    - co
+    - company
+    - gmbh
+    - ag
+    - sa
+    - pte
+    - plc
+    - bv
+    - lp
+    # crypto-branding words
+    - labs
+    - lab
+    - protocol
+    - foundation
+    - network
+    - networks
+    - finance
+    - fi
+    - dao
+    - technologies
+    - technology
+    - tech
+    - systems
+    - holdings
+    - group
+    - global
+    - hq
+    - app
+    # domain endings
+    - xyz
+    - io
+    - com
+    - org
+    - net
+    # ("co" and "fi" are already listed above)
+  # Leading words removed (keeping at least one word).
+  strip_prefixes: [the]
+
+domain:
+  # Two-label public suffixes: for these the root domain keeps three labels
+  # (foo.co.uk, foo.github.io instead of co.uk, github.io).
+  multi_part_suffixes:
+    - co.uk
+    - org.uk
+    - com.au
+    - com.sg
+    - com.hk
+    - co.jp
+    - co.kr
+    - com.br
+    - co.in
+    - github.io
+    - gitbook.io
+    - notion.site
+    - vercel.app
+    - medium.com
+  # Hosts that say nothing about company identity -> treated as "no website".
+  ignore_domains:
+    - linkedin.com
+    - twitter.com
+    - x.com
+    - t.me
+    - medium.com
+    - github.com
+    - crunchbase.com
+    - facebook.com
+    - google.com
+    - notion.so
+    - substack.com
+
+round_type:
+  # Output labels (the standard set): pre-seed, seed, series A, series B, series C,
+  # series D+, strategic, extension, token sale, debt, M&A, other, unknown.
+  # "unknown" = blank or generic label (e.g. PitchBook "Early Stage VC" with no series).
+  unknown_label: unknown
+  default_label: other          # non-blank label that matched no rule
+  extension_label: extension
+
+  # 1) EXTENSION / TRANCHE detection runs first. If any pattern matches, the round
+  #    is an extension. A named group (?P<letter>...) gives the base series
+  #    (A-1 -> base "series A"); otherwise the base comes from rules 2-3 below.
+  extension_patterns:
+    - '\b(?:series\s*)?(?P<letter>[a-h])\s*-?\s*[1-9]\b'   # A-1, A1, Series B2
+    - '\b(?:series\s*)?(?P<letter>[a-h])\s*\+'              # A+, Series B+
+    - '\bext(?:ension|ended|\.)?\b'                         # Series A extension, Seed ext.
+    - '\btranche\b'
+    - '\b(?:first|second|third|final)\s+close\b'
+    - '\bfollow[- ]?on\b'
+    - '\bbridge\b'
+
+  # 2) SERIES letters: "Series A" .. "Series Z". Letters not listed -> later_label.
+  series_pattern: '\bseries\s*(?P<letter>[a-z])\b'
+  series_letters:
+    a: series A
+    b: series B
+    c: series C
+  series_later_label: series D+
+
+  # 3) Ordered keyword rules: first match wins. Regexes, matched case-insensitively.
+  rules:
+    - label: pre-seed
+      patterns: ['pre[- ]?seed', '\bangel\b', 'accelerator', 'incubator']
+    - label: seed
+      patterns: ['\bseed\b']
+    - label: token sale
+      patterns: ['\bico\b', '\bido\b', '\bieo\b', 'token', 'coin offering', 'public sale']
+    - label: debt
+      patterns: ['\bdebt\b', '\bloan\b', 'credit facility', 'venture debt']
+    - label: M&A
+      patterns: ['acqui', 'merger', '\bm\s*&\s*a\b', 'buyout']
+    - label: strategic
+      patterns: ['strategic', 'corporate']
+    - label: unknown
+      patterns: ['undisclosed', 'early stage vc', 'later stage vc', '^venture', '^vc$', '^unknown$', '^n/?a$', '^-$']
+    - label: other
+      patterns: ['grant', '\bipo\b', 'private equity', 'secondary', 'crowdfund']
+
+investors:
+  # Lead-investor strings are split on these characters, lowercased, stripped of
+  # punctuation and of these trailing words before computing overlap.
+  split_pattern: '[,;|]'
+  strip_suffixes: [capital, ventures, venture, partners, management, fund, funds, holdings, group, llc, lp, inc, ltd, labs, investments, digital, crypto]
