@@ -1,0 +1,18 @@
+# Normalize line endings: text files are stored AND checked out with LF on every OS,
+# so Windows (core.autocrlf) and macOS/Linux machines produce identical files and
+# diffs never show whole-file line-ending churn.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# Data and binary formats: never touch.
+*.xlsx    binary
+*.xls     binary
+*.parquet binary
+*.duckdb  binary
+*.png     binary
+*.jpg     binary
+*.pdf     binary

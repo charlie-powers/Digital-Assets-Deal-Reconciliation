@@ -66,7 +66,7 @@ PB_HEADERS = ["Deal ID", "Companies", "Company ID", "Deal Date", "Announced Date
 
 def write_csv(path: Path, headers: list[str], rows: list[dict]) -> None:
     with open(path, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=headers)
+        w = csv.DictWriter(fh, fieldnames=headers, lineterminator="\n")
         w.writeheader()
         for r in rows:
             w.writerow({h: r.get(h, "") for h in headers})

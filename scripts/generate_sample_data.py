@@ -396,7 +396,7 @@ class Generator:
                 (self.pb_rows, "pitchbook_sample.csv", PB_HEADERS, "pitchbook", "Companies", "Deal ID")):
             self.r.shuffle(rows)
             with open(out_dir / fname, "w", newline="", encoding="utf-8") as fh:
-                w = csv.DictWriter(fh, fieldnames=headers)
+                w = csv.DictWriter(fh, fieldnames=headers, lineterminator="\n")  # LF, see .gitattributes
                 w.writeheader()
                 for item in rows:
                     w.writerow(item["row"])
@@ -415,7 +415,7 @@ class Generator:
                     "case_tags": ";".join(sorted(item["tags"])),
                 })
         with open(out_dir / "answer_key.csv", "w", newline="", encoding="utf-8") as fh:
-            w = csv.DictWriter(fh, fieldnames=list(key_rows[0].keys()))
+            w = csv.DictWriter(fh, fieldnames=list(key_rows[0].keys()), lineterminator="\n")
             w.writeheader()
             w.writerows(key_rows)
 

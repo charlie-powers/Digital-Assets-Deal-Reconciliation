@@ -5,7 +5,8 @@ Steps per source (block, pitchbook):
   2. Read every column as text (CSV or XLSX).
   3. Map headers to the common fields (column_map.yaml), cast amount -> USD float and
      dates -> DATE. Keep every original column in raw_record (JSON).
-  4. Give each row a stable source_row_id (source's own id column, else a content hash).
+  4. Give each row a stable source_row_id: the source's own id column (PitchBook Deal
+     ID), else a hash of stable identity fields only (see identity_key()).
   5. Write Parquet (data/parquet/raw_deals_<source>.parquet) and load raw_deals.
   6. Normalize (name, domain, round type, investors) and apply the ingest filter:
      amount_usd >= min_amount_usd, plus company name / amount / date must be present.
@@ -129,24 +130,50 @@ def map_and_cast(df: pd.DataFrame, source: str, source_cfg: dict[str, Any],
     out["_id_value"] = _column(df, source_cfg.get("id_column"), "id_column", False) \
         if source_cfg.get("id_column") else None
     out["_amount_text"] = f["amount"]
-    out["_date_text"] = f["close_date"]
     return out.reset_index(drop=True)
 
 
-def assign_source_row_ids(df: pd.DataFrame, source: str) -> pd.Series:
-    """Stable per-row id: the source's own id if present, else a hash of key fields.
+def identity_key(company_name, website, round_type, close_date, norm: Normalizer) -> str:
+    """The fields a row's hashed id is built from -- ONLY stable identity fields:
 
-    Exact repeats get a "-dup2", "-dup3" suffix (in file order), so re-ingesting
-    the same file always yields the same ids.
+        normalized company name | website domain | normalized round type | close date
+
+    Deliberately excluded: amount, category, investors, description, raw spelling
+    ("Foo Labs" vs "Foo Protocol"), website formatting and date formatting. A source
+    correcting any of those keeps the same row id, so review decisions keyed by
+    that id keep applying. (Changing the name, domain, round or date gives a new id.)
     """
-    def row_hash(r: pd.Series) -> str:
-        key = "|".join(str(r[c] or "") for c in ("company_name", "website", "round_type", "_amount_text", "_date_text"))
-        return "h" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
+    rnd = norm.round_type(round_type)
+    round_key = f"{rnd.normalized}:{rnd.base}" if rnd.is_extension else rnd.normalized  # A-1 vs B-1
+    domain = norm.domain(website) or norm.domain_from_name(company_name)
+    date = pd.Timestamp(close_date).date().isoformat() if pd.notna(close_date) else ""
+    return "|".join([norm.company_name(company_name) or "", domain or "", round_key, date])
 
-    hashed = df.apply(row_hash, axis=1)
+
+def assign_source_row_ids(df: pd.DataFrame, source: str, norm: Normalizer) -> pd.Series:
+    """Stable per-row id: the source's own id column if present (PitchBook Deal ID),
+    else "h" + a hash of identity_key().
+
+    Rows sharing an id get "-dup2", "-dup3"... Within such a group the order is by
+    amount, then raw name / website / round, then file position, so the suffixes don't
+    depend on how the export happens to be sorted.
+    """
+    hashed = pd.Series([
+        "h" + hashlib.sha1(identity_key(n, w, r, d, norm).encode("utf-8")).hexdigest()[:16]
+        for n, w, r, d in zip(df["company_name"], df["website"], df["round_type"], df["close_date"])
+    ], index=df.index)
     ids = df["_id_value"] if "_id_value" in df and df["_id_value"].notna().any() else pd.Series(None, index=df.index)
     base = ids.where(ids.notna() & (ids.astype(str).str.len() > 0), hashed).astype(str)
-    occurrence = base.groupby(base).cumcount() + 1
+
+    tiebreak = pd.DataFrame({
+        "base": base,
+        **{c: df[c].fillna("").astype(str) for c in ("_amount_text", "company_name", "website", "round_type")
+           if c in df},
+        "_file": df.get("source_file", pd.Series("", index=df.index)).astype(str),
+        "_row": df.get("source_row_number", pd.Series(range(len(df)), index=df.index)),
+    })
+    ordered = tiebreak.sort_values(list(tiebreak.columns), kind="mergesort")
+    occurrence = (ordered.groupby("base").cumcount() + 1).reindex(df.index)
     suffix = occurrence.map(lambda n: "" if n == 1 else f"-dup{n}")
     return source + ":" + base + suffix
 
@@ -222,9 +249,9 @@ def ingest(con: duckdb.DuckDBPyConnection, cfg: AppConfig, progress: ProgressFn 
 
         mapped = [map_and_cast(read_source_file(p, scfg), source, scfg, required, p.name) for p in files]
         raw = pd.concat(mapped, ignore_index=True)
-        raw["source_row_id"] = assign_source_row_ids(raw, source)
+        raw["source_row_id"] = assign_source_row_ids(raw, source, norm)
         raw["ingested_at"] = run_at
-        raw = raw.drop(columns=["_id_value", "_amount_text", "_date_text"])
+        raw = raw.drop(columns=["_id_value", "_amount_text"])
 
         # Parquet copy of the typed raw rows (fast reloads / ad-hoc analysis).
         raw.to_parquet(cfg.parquet_dir / f"raw_deals_{source}.parquet", index=False)

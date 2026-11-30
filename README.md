@@ -242,7 +242,8 @@ shown on the review card.
 - **Companies:** one per website domain. A deal with no domain joins the domain company with the
   same normalized name if exactly one exists; otherwise deals are grouped by normalized name.
 - **Stable IDs:**
-  - `source_row_id` is the source's own id (PitchBook Deal ID) or a hash of the row's key fields.
+  - `source_row_id` is the source's own id (PitchBook Deal ID) or a hash of stable identity
+    fields: normalized name, domain, normalized round and close date (`ingest.identity_key`).
   - `deal_id` = `D` + hash of the smallest `source_row_id` in the deal.
   - `company_id` = `C` + hash of its domain (or normalized name).
 
@@ -337,8 +338,13 @@ Skips aren't exported because they don't change results.
   `git commit -m "Review decisions"`. Decisions not yet committed exist only on that machine.
 - **Decisions are tied to source rows:** they re-apply as long as the same exports produce the same
   `source_row_id`s. A PitchBook row keeps its Deal ID across exports. A Block row's id is a hash of
-  its company, website, round, amount and date, so if The Block later edits one of those fields,
-  decisions on that row no longer match. The pair then shows up for review again.
+  **stable identity fields only**: normalized company name, website domain, normalized round type
+  and close date. Corrections to the amount, category, investors or description, and cosmetic
+  changes ("Foo Labs" vs "Foo Protocol", `https://www.foo.xyz/` vs `foo.xyz`, "Series A" vs
+  "Early Stage VC / Series A"), keep the same id. If The Block changes the company's identity,
+  domain, round or close date, the row gets a new id and its pairs come back for review.
+  Rows that share all four fields are told apart with a `-dup2` suffix, assigned by amount and
+  raw text rather than file order.
 
 ---
 
@@ -371,13 +377,15 @@ or open the file in DBeaver or the DuckDB CLI.
 ## Testing and accuracy
 
 ```powershell
-python -m pytest              # 82 tests, a few seconds
+python -m pytest              # 88 tests, a few seconds
 python scripts/accuracy.py    # writes reports/accuracy_latest.md
 ```
 
 - `tests/test_normalize.py`: names, domains, round types (including extensions), investors, amounts, dates.
 - `tests/test_scoring.py`: the matching rules, including **two different rounds from the same company
   never merge** and **an extension goes to review**.
+- `tests/test_row_ids.py`: Block row ids change only with identity fields. A category change
+  (also checked end to end), amount correction or name/website formatting keeps the id.
 - `tests/test_pipeline.py`: end-to-end on tiny files. Covers the ingest filter, cross-source merge
   with the date discrepancy recorded, confirm and reject persisting across reruns, undo, and stable
   IDs. It also checks that `review_decisions.csv` holds no deal data, re-applies decisions on a
@@ -415,6 +423,9 @@ real one and its review log are untouched) and reports:
   `git lfs track "data/raw/*.xlsx"`, commit `.gitattributes`). LFS has storage and bandwidth quotas,
   and licensed vendor data generally shouldn't sit in a repo at all.
 - Keep the GitHub repository **private**.
+- **Line endings:** `.gitattributes` stores and checks out text files with LF on every OS
+  (`.bat/.cmd/.ps1` keep CRLF; `.xlsx/.parquet/.duckdb` are binary). The CSV writers also emit LF,
+  so regenerating the sample or exporting decisions never creates line-ending diffs.
 
 ---
 

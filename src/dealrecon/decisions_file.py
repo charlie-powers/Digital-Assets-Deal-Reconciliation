@@ -50,7 +50,7 @@ def export_review_decisions(con: duckdb.DuckDBPyConnection, path: Path | None) -
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     with open(tmp, "w", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh)
+        w = csv.writer(fh, lineterminator="\n")  # LF, matching .gitattributes
         w.writerow(EXPORT_COLUMNS)
         for r in df.itertuples(index=False):
             w.writerow([r.source_row_id_a, r.source_row_id_b, r.decision,
