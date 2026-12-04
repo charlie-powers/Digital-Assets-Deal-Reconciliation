@@ -28,7 +28,7 @@ from dealrecon.scoring import score_pairs
 log = logging.getLogger(__name__)
 
 FEATURE_COLS = ["source", "company_name_normalized", "website_domain", "round_type_normalized",
-                "round_base", "is_extension", "amount_usd", "match_date", "lead_investors_normalized"]
+                "round_base", "is_extension", "amount_usd", "match_date", "investors_normalized"]
 
 MATCH_CANDIDATE_COLS = [
     "pair_id", "source_row_id_a", "source_row_id_b", "source_a", "source_b", "match_pass", "block_keys",
@@ -105,8 +105,9 @@ def run_matching(con: duckdb.DuckDBPyConnection, cfg: AppConfig,
     parts = []
     for match_pass in ("within_source", "cross_source"):
         sub = pairs[pairs["match_pass"] == match_pass]
-        parts.append(score_pairs(sub, cfg.matching_for_pass(match_pass)))
-    scored = pd.concat(parts, ignore_index=True) if parts else pairs
+        if len(sub):
+            parts.append(score_pairs(sub, cfg.matching_for_pass(match_pass)))
+    scored = pd.concat(parts, ignore_index=True) if parts else score_pairs(pairs, cfg.matching)
 
     progress(0.75, "Applying manual review decisions")
     scored, n_manual = apply_manual_decisions(con, scored, cfg)

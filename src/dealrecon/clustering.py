@@ -12,8 +12,12 @@ DEALS
   deal_id  = "D" + sha1(smallest source_row_id in the cluster)[:12]
              -> stable across reruns as long as that row is still in the cluster.
   Merged values come from the first source in settings.merge.source_priority that
-  has them. close_date prefers a real close date; date_source says where it came
-  from; date_diff_days is the spread of dates across the deal's source rows.
+  has them. close_date prefers a real close date (PitchBook Deal Date ->
+  date_source "pitchbook"); otherwise the announcement date of the primary row
+  ("block_announced"). amount_usd is the first disclosed amount in priority order,
+  so an undisclosed Block amount is backfilled from a matched PitchBook row
+  (amount_source records which). date_diff_days is the spread of dates across the
+  deal's source rows.
 
 COMPANIES
   * Deals with a website domain: one company per domain.
@@ -109,7 +113,7 @@ def cluster_rows(rows: pd.DataFrame, pairs: pd.DataFrame) -> tuple[dict[str, str
 
 
 def _merge_investors(values: list[Any], norm: Normalizer) -> str | None:
-    """Union of lead investors across rows, de-duplicated on the normalized name."""
+    """Union of investor names across rows, de-duplicated on the normalized name."""
     seen, out = set(), []
     for v in values:
         if not isinstance(v, str):
@@ -150,10 +154,12 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
         if len(with_close):
             close_date, date_source = with_close.iloc[0]["close_date"], with_close.iloc[0]["source"]
         else:
-            close_date, date_source = primary["match_date"], f"{primary['source']}:announce_date"
+            close_date, date_source = primary["match_date"], f"{primary['source']}_announced"
 
         dates = pd.to_datetime(g["match_date"])
-        amounts = g["amount_usd"].astype(float)
+        amounts = g["amount_usd"].astype(float).dropna()
+        with_amount = g[g["amount_usd"].notna()]
+        amount_row = with_amount.iloc[0] if len(with_amount) else None
         deal_records.append({
             "deal_id": deal_id,
             "tmp_root": root,
@@ -162,12 +168,16 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
             "company_name": primary["company_name"],
             "round_type": rnd_row["round_type_normalized"],
             "is_extension": bool(rnd_row["is_extension"]),
-            "amount_usd": float(primary["amount_usd"]),
+            "amount_usd": float(amount_row["amount_usd"]) if amount_row is not None else None,
+            "amount_disclosed": amount_row is not None,
+            "amount_source": amount_row["source"] if amount_row is not None else None,
             "close_date": close_date,
             "date_source": date_source,
             "date_diff_days": int((dates.max() - dates.min()).days),
-            "amount_diff_pct": float((amounts.max() - amounts.min()) / amounts.max() * 100) if amounts.max() else 0.0,
+            "amount_diff_pct": (float((amounts.max() - amounts.min()) / amounts.max() * 100)
+                                if len(amounts) and amounts.max() else None),
             "lead_investors": _merge_investors(g["lead_investors"].tolist(), norm),
+            "investors": _merge_investors(g["investors"].tolist(), norm),
             "source_coverage": "+".join(sorted(g["source"].unique())),
             "n_source_rows": len(g),
         })
@@ -177,7 +187,8 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
                 "company_name": r.company_name, "round_type": r.round_type,
                 "round_type_normalized": r.round_type_normalized, "amount_usd": r.amount_usd,
                 "close_date": r.close_date, "announce_date": r.announce_date,
-                "lead_investors": r.lead_investors, "source_category": r.source_category,
+                "lead_investors": r.lead_investors, "investors": r.investors,
+                "source_category": r.source_category,
                 "is_primary": j == 0,
             })
 

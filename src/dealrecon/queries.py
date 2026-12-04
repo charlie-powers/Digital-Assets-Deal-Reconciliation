@@ -91,7 +91,7 @@ def deals_table(con: duckdb.DuckDBPyConnection, coverage: str, f: DealFilters) -
     return con.execute(f"""
         SELECT d.deal_id, d.company_name, c.website_domain, d.round_type, d.amount_usd, d.close_date,
                d.date_source, d.date_diff_days, round(d.amount_diff_pct, 1) AS amount_diff_pct,
-               max(s.close_date)      FILTER (WHERE s.source = 'block')     AS block_date,
+               max(coalesce(s.close_date, s.announce_date)) FILTER (WHERE s.source = 'block') AS block_date,
                max(s.close_date)      FILTER (WHERE s.source = 'pitchbook') AS pitchbook_date,
                max(s.amount_usd)      FILTER (WHERE s.source = 'block')     AS block_amount,
                max(s.amount_usd)      FILTER (WHERE s.source = 'pitchbook') AS pitchbook_amount,

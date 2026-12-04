@@ -1,74 +1,108 @@
 # =============================================================================
-# Column map: how each source export maps onto the app's common deal schema.
+# Column map for the REAL exports in data/raw/ (data_source: raw).
+# (The synthetic sample uses config/column_map.sample.yaml.)
 #
-# WHEN THE REAL EXPORTS ARRIVE, THIS SHOULD BE THE ONLY FILE YOU NEED TO EDIT.
-#   1. Set files.raw to a glob matching the export's filename in data/raw/.
-#   2. Under `columns`, put the export's exact header text next to each common field.
-#      Use null if the export has no such column. A list of headers means
-#      "join these columns with ' / '" (e.g. PitchBook's Deal Type + Series).
-#   3. List columns you intentionally don't use under ignore_columns so the
-#      validator stops flagging them.
-#   4. Run:  python scripts/validate_source.py --data-source raw
+# When a new export arrives with different headers, this is the file to edit:
+#   1. files.raw: a glob matching the export's filename in data/raw/.
+#   2. columns: the export's exact header text next to each common field
+#      (null = not in this export; a list = join those columns with " / ").
+#   3. Run: python scripts/validate_source.py --data-source raw
 #
 # Common fields (left side, do not rename):
 #   company_name, website, round_type, amount, close_date, announce_date,
-#   lead_investors, source_category, description
+#   lead_investors, investors, source_category, description, deal_status
+#
+# Per-source options (all optional):
+#   read.header_row         0-based row holding the headers
+#   read.encoding_errors    CSV: "replace" swaps undecodable bytes for U+FFFD;
+#                           affected rows are logged and flagged (raw_deals.encoding_issue)
+#   read.formulas           XLSX: read formula text (needed for =HYPERLINK cells)
+#   read.hyperlink_url_columns  XLSX: take the URL (not the label) from =HYPERLINK cells
+#   skip_rows_without       drop rows where these columns are blank BEFORE ingest
+#                           (footer / spacer rows); counted in ingest_log.rows_skipped
+#   exclude_columns         NEVER stored anywhere (not in raw_record, not in Parquet)
+#   required_fields         overrides the global list for this source
+#   include_statuses        deal_status values kept for matching; other rows stay in
+#                           raw_deals / normalized_deals, flagged excluded_status
+#   keep_undisclosed_amounts  true: blank/"--" amounts are kept (amount_disclosed =
+#                           false) instead of dropped; the $1M minimum then applies to
+#                           disclosed amounts only, and a matched deal takes its amount
+#                           from the other source
+#   category_columns        raw category fields copied into raw_deals.source_categories
+#                           (JSON) for the taxonomy phase
 # =============================================================================
 
-# Rows missing any of these (after mapping) are dropped on ingest, with a logged reason.
-required_fields: [company_name, amount, close_date]
+required_fields: [company_name]
 
 sources:
 
+  # --------------------------------------------------------------------------
+  # The Block: companies-and-deals (N).csv, ~13.8k rows, 16 columns.
   block:
     label: The Block
     files:
-      sample: block_sample.csv     # exact name inside data/sample/
-      raw: "block*"                # glob inside data/raw/ (.csv, .xlsx and .xls are read)
+      raw: "companies-and-deals*"
     read:
-      sheet_name: 0                # XLSX only: sheet index or name
-      header_row: 0                # 0-based row holding the headers (skip title rows above)
-      encoding: utf-8              # CSV only; try "latin-1" if you get decode errors
-    # Column holding the source's own unique row/deal id. null -> a stable id is
-    # derived by hashing the row's key fields.
+      header_row: 0
+      encoding: utf-8-sig        # file starts with a byte-order mark
+      encoding_errors: replace   # a few rows contain invalid UTF-8 bytes
+    # "Deal Link" is NOT unique (2,314 repeats, placeholder links), so ids are a
+    # hash of stable identity fields instead (see ingest.identity_key).
     id_column: null
     columns:
       company_name: Company
       website: Website
       round_type: Round
-      amount: Amount
-      close_date: Date
-      announce_date: null
-      lead_investors: Lead Investor
+      amount: Amount ($MM)
+      close_date: null            # Block's "Deal Date" is an ANNOUNCEMENT date
+      announce_date: Deal Date
+      lead_investors: null        # Block lists all investors, without a lead
+      investors: Investors
       source_category: Category
       description: Description
-    # Parsed amount is multiplied by this. Text like "$12.5M" / "800K" is parsed
-    # with its unit regardless, so keep 1 for full-dollar amounts.
-    amount_multiplier: 1
-    # strptime format tried first; anything that fails falls back to automatic parsing.
-    date_format: "%Y-%m-%d"
-    ignore_columns: [Other Investors, Country]
+      deal_status: null
+    required_fields: [company_name, announce_date]
+    keep_undisclosed_amounts: true   # "--" = undisclosed (~4,700 rows)
+    amount_multiplier: 1000000       # Amount ($MM)
+    date_format: "%m/%d/%Y"          # 3/13/2026
+    category_columns: [Category, Subcategory, Blockchain]
+    ignore_columns: [Deal Link, Valuation ($MM), Deal Type, X (Twitter), Headquarters, Year Founded]
 
+  # --------------------------------------------------------------------------
+  # PitchBook: PitchBook_Search_Result_Columns_*.xlsx, sheet "Data", ~8.4k deals,
+  # 186 columns, headers on row 8, copyright footer at the bottom.
   pitchbook:
     label: PitchBook
     files:
-      sample: pitchbook_sample.csv
       raw: "pitchbook*"
     read:
-      sheet_name: 0
-      header_row: 0
-      encoding: utf-8
+      sheet_name: Data           # ignore the Disclaimer and hidden_styles sheets
+      header_row: 7              # row 8 in Excel
+      formulas: true
+      hyperlink_url_columns: [Company Website, View Company Online]
+    skip_rows_without: [Companies]   # drops the "(c) PitchBook Data" footer and spacer rows
+    # Personal data about individuals: never ingested.
+    exclude_columns: [CEO PBId, CEO (at time of deal), CEO Phone, CEO Email, CEO Biography, CEO Education]
     id_column: Deal ID
     columns:
       company_name: Companies
-      website: Website
-      round_type: [Deal Type, Series]   # joined as "Early Stage VC / Series A1"
+      website: Company Website
+      round_type: [Series, Deal Type 2, Deal Type]   # e.g. "Series A1 / Series A1 / Early Stage VC"
       amount: Deal Size
-      close_date: Deal Date
+      close_date: Deal Date        # blank or "Expected DD-MMM-YYYY" on a few rows (flagged)
       announce_date: Announced Date
       lead_investors: Lead/Sole Investors
-      source_category: Primary Industry Code
+      investors: Investors
+      source_category: Primary PitchBook Industry Code
       description: Description
-    amount_multiplier: 1000000          # PitchBook "Deal Size" is in USD millions
-    date_format: "%d-%b-%Y"             # e.g. 15-Mar-2021
-    ignore_columns: [Company ID, Deal Status, Investors, HQ Location]
+      deal_status: Deal Status
+    required_fields: [company_name, amount]
+    include_statuses: [Completed]
+    amount_multiplier: 1000000     # Deal Size is USD $MM
+    date_format: "%d-%b-%Y"
+    category_columns: [Primary PitchBook Industry Sector, Primary PitchBook Industry Group,
+                       Primary PitchBook Industry Code, All PitchBook Industries,
+                       Verticals, Emerging Spaces, Keywords]
+    # 186 columns: everything not mapped above is still kept in raw_deals.raw_record.
+    # The validator lists unmapped columns only if this is false.
+    ignore_all_unmapped: true

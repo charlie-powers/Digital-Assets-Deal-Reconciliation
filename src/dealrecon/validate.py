@@ -5,6 +5,8 @@ Reports:
   * columns in the file that are neither mapped nor listed in ignore_columns
   * parse rates on a sample of rows: amounts, dates, websites -> domain
   * raw round labels that fall through to "other" (add rules in normalization.yaml)
+  * how raw round labels map to the standard set, deal status counts, rows with
+    undecodable bytes, skipped footer rows, "Expected" dates
 
 Command line: python scripts/validate_source.py [--data-source raw] [--source block] [--file PATH]
 """
@@ -18,7 +20,8 @@ from typing import Any
 import pandas as pd
 
 from dealrecon.config import AppConfig
-from dealrecon.ingest import COMMON_FIELDS, find_source_files, mapped_headers, read_source_file
+from dealrecon.ingest import (_EXPECTED, COMMON_FIELDS, REPLACEMENT_CHAR, find_source_files, mapped_headers,
+                              read_source_file, required_fields_for, skip_unwanted_rows)
 from dealrecon.normalize import Normalizer, is_blank, join_columns, parse_amount, parse_dates
 
 
@@ -33,6 +36,7 @@ class ValidationReport:
     unmapped_columns: list[str] = field(default_factory=list)
     parse_stats: dict[str, str] = field(default_factory=dict)
     unmatched_round_labels: list[str] = field(default_factory=list)
+    round_mapping: list[str] = field(default_factory=list)      # "raw label -> standard (n)"
     errors: list[str] = field(default_factory=list)
 
     @property
@@ -56,6 +60,9 @@ class ValidationReport:
         if self.unmatched_round_labels:
             lines.append("   INFO    round labels mapped to 'other' (consider rules in normalization.yaml):")
             lines.extend(f"             - {c}" for c in self.unmatched_round_labels[:25])
+        if self.round_mapping:
+            lines.append("   INFO    round label -> standard round (rows):")
+            lines.extend(f"             {c}" for c in self.round_mapping[:60])
         return "\n".join(lines)
 
 
@@ -63,19 +70,28 @@ def _rate(ok: int, total: int) -> str:
     return f"{ok}/{total} ({(100 * ok / total) if total else 0:.0f}%)"
 
 
-def validate_file(path: Path, source: str, cfg: AppConfig, sample_rows: int = 5000) -> ValidationReport:
+def validate_file(path: Path, source: str, cfg: AppConfig, sample_rows: int | None = None) -> ValidationReport:
     scfg = cfg.sources[source]
     report = ValidationReport(source=source, file=str(path))
     try:
-        df = read_source_file(path, scfg, nrows=sample_rows)
+        df, skipped = skip_unwanted_rows(read_source_file(path, scfg, nrows=sample_rows), scfg)
     except Exception as exc:  # unreadable file, bad encoding, wrong sheet...
         report.errors.append(f"could not read file: {exc}")
         return report
 
     report.rows_checked = len(df)
     report.headers = list(df.columns)
-    required = set(cfg.column_map.get("required_fields", []))
-    used: set[str] = set()
+    required = set(required_fields_for(cfg.column_map, scfg))
+    used: set[str] = set(scfg.get("category_columns") or [])
+    if skipped:
+        report.parse_stats["rows skipped (blank " + ", ".join(scfg.get("skip_rows_without") or []) + ")"] = str(skipped)
+    if scfg.get("exclude_columns"):
+        report.parse_stats["excluded columns (never stored)"] = ", ".join(scfg["exclude_columns"])
+    bad = df.apply(lambda c: c.astype(str).str.contains(REPLACEMENT_CHAR, regex=False)).any(axis=1)
+    if bad.any():
+        report.parse_stats["rows with undecodable bytes (U+FFFD)"] = (
+            f"{int(bad.sum())}, data rows {[int(i) + 1 for i in bad[bad].index[:15]]}"
+            + (" ..." if bad.sum() > 15 else ""))
 
     for fld in COMMON_FIELDS:
         headers = mapped_headers(scfg["columns"].get(fld))
@@ -89,9 +105,14 @@ def validate_file(path: Path, source: str, cfg: AppConfig, sample_rows: int = 50
         used.add(scfg["id_column"])
         if scfg["id_column"] not in df.columns:
             report.missing_optional.append(f"id_column -> '{scfg['id_column']}' (hash ids will be used)")
+        else:
+            ids = df[scfg["id_column"]].astype(str).str.strip()
+            ids = ids[ids != ""]
+            report.parse_stats["id_column unique"] = _rate(int(ids.nunique()), len(ids))
 
     ignored = set(scfg.get("ignore_columns") or [])
-    report.unmapped_columns = [c for c in df.columns if c not in used and c not in ignored]
+    if not scfg.get("ignore_all_unmapped"):
+        report.unmapped_columns = [c for c in df.columns if c not in used and c not in ignored]
 
     # Parse checks on whatever is present.
     def col(fld: str) -> pd.Series | None:
@@ -106,13 +127,25 @@ def validate_file(path: Path, source: str, cfg: AppConfig, sample_rows: int = 50
         present = amt[~amt.map(is_blank)]
         parsed = present.map(lambda v: parse_amount(v, float(scfg.get("amount_multiplier", 1) or 1)))
         report.parse_stats["amount parsed"] = _rate(int(parsed.notna().sum()), len(present))
+        blank = len(amt) - len(present)
+        if blank:
+            report.parse_stats["amount blank / undisclosed"] = (
+                f"{blank} ({'kept, amount_disclosed=false' if scfg.get('keep_undisclosed_amounts') else 'dropped'})")
+        if parsed.notna().any():
+            below = int((parsed < cfg.min_amount_usd).sum())
+            report.parse_stats[f"disclosed amount < ${cfg.min_amount_usd:,.0f}"] = f"{below} (dropped)"
         if parsed.notna().any():
             report.parse_stats["amount median (USD)"] = f"{parsed.median():,.0f}  <- sanity-check amount_multiplier"
     for fld in ("close_date", "announce_date"):
         s = col(fld)
         if s is not None:
-            present = s[~s.map(is_blank)]
-            parsed = parse_dates(present, scfg.get("date_format"))
+            present = s[~s.map(is_blank)].astype(str)
+            n_expected = int(present.str.match(_EXPECTED).sum())
+            if n_expected:
+                report.parse_stats[f"{fld} 'Expected ...'"] = f"{n_expected} (parsed, flagged expected_close_date)"
+            if len(present) < len(s):
+                report.parse_stats[f"{fld} blank"] = str(len(s) - len(present))
+            parsed = parse_dates(present.str.replace(_EXPECTED, "", regex=True), scfg.get("date_format"))
             report.parse_stats[f"{fld} parsed"] = _rate(int(parsed.notna().sum()), len(present))
             if parsed.notna().any():
                 report.parse_stats[f"{fld} range"] = f"{parsed.min().date()} .. {parsed.max().date()}"
@@ -125,6 +158,16 @@ def validate_file(path: Path, source: str, cfg: AppConfig, sample_rows: int = 50
         labels = rnd[~rnd.map(is_blank)].astype(str)
         other = labels[labels.map(lambda v: norm.round_type(v).normalized == norm.default_label)]
         report.unmatched_round_labels = list(other.value_counts().index)
+        std = labels.map(lambda v: (lambda r: f"{r.normalized} (ext of {r.base})" if r.is_extension
+                                     else r.normalized)(norm.round_type(v)))
+        counts = pd.DataFrame({"raw": labels, "std": std}).value_counts().reset_index(name="n")
+        report.round_mapping = [f"{r.raw!r:45} -> {r.std} ({r.n})" for r in counts.itertuples(index=False)]
+    status = col("deal_status")
+    if status is not None:
+        keep = scfg.get("include_statuses")
+        vc = status.astype(str).value_counts()
+        report.parse_stats["deal_status"] = ", ".join(
+            f"{k}={v}{'' if not keep or k in keep else ' (excluded)'}" for k, v in vc.items())
     return report
 
 

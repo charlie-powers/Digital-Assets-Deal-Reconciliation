@@ -79,14 +79,18 @@ python scripts/generate_sample_data.py # regenerate the synthetic sample (determ
 The repo ships with **synthetic** sample exports in `data/sample/`. When the real exports arrive:
 
 1. **Drop the files in `data/raw/`.** CSV or XLSX. Name them so they match the globs in
-   `config/column_map.yaml` (default `block*` and `pitchbook*`, for example `block_2015_2025.xlsx`
-   and `pitchbook_deals.xlsx`). Several files per source are fine; they are concatenated.
+   `config/column_map.yaml`: `companies-and-deals*` for The Block (its export's default name,
+   e.g. `companies-and-deals (6).csv`) and `pitchbook*` for PitchBook (e.g.
+   `PitchBook_Search_Result_Columns_2026_12_03_15_57_34.xlsx`; matching ignores case on Windows).
+   Several files per source are fine; they are concatenated, so keep only one export of each in
+   the folder unless you mean to combine them.
    `data/raw/` is git-ignored: the files never get committed.
-2. **Update `config/column_map.yaml`.** This should be the only file you need to edit. For each
-   source, put the export's exact header text next to each common field, and set
-   `amount_multiplier` (PitchBook "Deal Size" is usually USD millions, so 1000000), `date_format`,
-   `header_row` (if the export has title rows above the headers) and `id_column` (PitchBook "Deal ID").
-   List columns you don't need under `ignore_columns`.
+2. **Check `config/column_map.yaml`.** It is already set up for the current real exports
+   (the synthetic sample has its own `config/column_map.sample.yaml`; `settings.yaml →
+   column_map_files` picks one per `data_source`). If a new export changes its headers, this
+   should be the only file you need to edit: put the exact header text next to each common field.
+   The file's header comment documents every per-source option. See *How the real exports are
+   read* below for what each option does today.
 3. **Run validation:**
    ```powershell
    python scripts/validate_source.py --data-source raw
@@ -99,6 +103,40 @@ The repo ships with **synthetic** sample exports in `data/sample/`. When the rea
    (or set the environment variable `DEALRECON_DATA_SOURCE=raw` for a one-off).
 5. **Run matching:** click *Run ingest + matching* in the app (or `python scripts/run_pipeline.py`).
    Check the blocking numbers in *Last run details*, then work through the review queue.
+
+### How the real exports are read
+
+| | The Block (`companies-and-deals*.csv`) | PitchBook (`PitchBook*.xlsx`) |
+|---|---|---|
+| Reading | UTF-8 with BOM; undecodable bytes become U+FFFD. Affected rows are logged with their row numbers and flagged `raw_deals.encoding_issue` (52 rows in the Dec-2026 export). | Sheet `Data`, headers on Excel row 8 (`header_row: 7`). The Disclaimer and hidden sheets are ignored. Read with openpyxl *keeping formulas*, so `=HYPERLINK(...)` cells in Company Website / View Company Online give their URL. Rows with no Companies (spacer, "© PitchBook" footer) are skipped and counted in `ingest_log.rows_skipped`. |
+| Row id | Hash of stable identity fields. **Deal Link is not unique** (2,314 repeats, placeholder links), so it is not used. | `Deal ID`. |
+| Dates | `Deal Date` is an **announcement** date → `announce_date` (no close date). | `Deal Date` → `close_date`. A blank date falls back to `Announced Date` and is flagged `no_close_date`. "Expected DD-Mon-YYYY" is parsed and flagged `expected_close_date`. |
+| Amounts | `Amount ($MM)`. `"--"` = undisclosed: **kept** with `amount_disclosed = false` (`keep_undisclosed_amounts: true`); the $1M minimum applies to disclosed amounts only. | `Deal Size` ($MM). |
+| Status | n/a | Only `Deal Status = Completed` is matched (`include_statuses`). Failed/Cancelled, Upcoming and Announced/In Progress stay in `raw_deals` / `normalized_deals` with `drop_reason = excluded_status` and are not in `deals`. |
+| Never stored | n/a | `exclude_columns`: the six CEO columns (name, PBId, phone, email, biography, education). They are dropped as soon as the file is read: not in `raw_record`, not in Parquet. |
+| Categories | Category, Subcategory, Blockchain | Industry sector / group / code, all industries, verticals, emerging spaces, keywords |
+
+All raw category fields are copied to `raw_deals.source_categories` (JSON) for the taxonomy
+phase. Every other original column is kept in `raw_deals.raw_record`.
+
+**Merged deal values:** a matched deal takes PitchBook's Deal Date as `close_date`
+(`date_source = pitchbook`); a Block-only deal uses the Block announcement date
+(`date_source = block_announced`). The amount is the first *disclosed* amount in
+`source_priority` order, so an undisclosed Block amount is backfilled from the matched PitchBook
+deal (`deals.amount_source` says which source supplied it).
+
+**Round labels** (`normalization.yaml → round_type`):
+- Block: `Pre-Series A/B` and `Growth Equity` → `unknown` (`ambiguous_patterns`); `STO` → token sale;
+  `Commitment`, `Crowdfunding` → other; `Unknown` = blank.
+- PitchBook: Series / Deal Type 2 / Deal Type are joined. `Series A1/A2/B1...` → extension of A/B...;
+  `Early/Later Stage VC` with no series, `Series 1/2/3`, `Series AA`, `Restart` → `unknown`.
+  Angel and accelerator deals → pre-seed.
+- `unknown` and extension rounds never auto-merge; they go to review.
+
+**Shared-host websites:** Block links dead sites to `web.archive.org/web/<ts>/<url>`; the domain
+is taken from the archived URL (`wrapper_domains`). `t.co`, `bit.ly` and `linktr.ee` count as no
+website, and hosted subdomains (`foo.webflow.io`, `foo.com.cn`...) keep their own label
+(`multi_part_suffixes`). Without this, 147 unrelated companies shared the domain `archive.org`.
 
 > Tip: very large XLSX files are slow to read. If an export is hundreds of MB, save it as CSV first;
 > ingest then converts it to Parquet in `data/parquet/`.
@@ -115,7 +153,8 @@ app/
   pages/3_Taxonomy_Explorer.py  placeholder
 config/
   settings.yaml                 data_source (sample|raw), paths, $1M threshold, source priority
-  column_map.yaml               source headers -> common deal schema   <- edit for real data
+  column_map.yaml               real export headers -> common deal schema   <- edit for real data
+  column_map.sample.yaml        same for the synthetic sample
   normalization.yaml            name suffixes, domain rules, round-type mapping, investor rules
   matching.yaml                 blocking, weights, hard rules, thresholds
 src/dealrecon/
@@ -163,12 +202,19 @@ deals + deal_sources + companies
 
 **Common deal schema** (both sources map into it): `source, source_row_id, company_name,
 company_name_normalized, website_domain, round_type, round_type_normalized, amount_usd,
-close_date, announce_date, lead_investors, source_category, description`.
+amount_disclosed, close_date, announce_date, date_flag, deal_status, lead_investors, investors,
+source_category, description`.
 
 **Ingest filter:** only deals with `amount_usd >= 1,000,000` (`settings.yaml → ingest.min_amount_usd`)
-are matched. A dropped row stays in `normalized_deals` with `included = false` and a `drop_reason`:
-`below_threshold`, `missing_amount`, `missing_date` or `missing_name`. Counts per file are in
+are matched. A dropped row stays in `normalized_deals` with `included = false` and a `drop_reason`
+(first failing check): `missing_name`, `excluded_status` (deal status not in `include_statuses`),
+`missing_amount` (only when `keep_undisclosed_amounts` is false), `missing_date` (no close or
+announcement date), `below_threshold` (disclosed amounts only). Counts per file are in
 `ingest_log` and on the page under *Ingest log and dropped rows*.
+
+**Schema changes:** `db.SCHEMA_VERSION` is bumped whenever a rebuilt table's columns change. On
+open, an older database has its rebuilt tables dropped and recreated (the next pipeline run fills
+them). `review_log` and the taxonomy tables are never touched.
 
 **Normalization** (all lists live in `config/normalization.yaml`):
 - *Company names:* lowercase, fold accents, strip punctuation, strip trailing suffixes
@@ -207,8 +253,8 @@ blocking produced against the all-vs-all count (sample data: about 4,100 against
 | name | rapidfuzz `token_set_ratio` of normalized names ÷ 100 |
 | round | same 1.0 · extension-compatible 0.6 · blank on a side 0.5 · conflict 0 |
 | date | 1 − gap_days ÷ 180 |
-| amount | smaller ÷ larger |
-| investors | Jaccard overlap of normalized lead investors (*left out* if missing) |
+| amount | smaller ÷ larger (*left out* if either amount is undisclosed) |
+| investors | Jaccard overlap of normalized investors: the full investor list where a source has one (Block, PitchBook), else lead investors (*left out* if missing) |
 
 `total_score` is the weighted average of the features that could be computed (weights in `matching.yaml`).
 
@@ -223,7 +269,7 @@ Companies raise many rounds, so these run before any score:
 ### 5. Routing
 | Status | When |
 |---|---|
-| `auto_merged` | same company (domain match, or name ≥ 90 with no conflicting website) **and** identical known round **and** ≤ 90 days **and** amounts within ±15% **and** total ≥ 0.80 |
+| `auto_merged` | same company (domain match, or name ≥ 90 with no conflicting website) **and** identical known round **and** ≤ 90 days **and** amounts within ±15% (an undisclosed amount sends the pair to review while `auto_merge.require_amount: true`) **and** total ≥ 0.80 |
 | `needs_review` | passes the hard rules, looks like the same company (domain match or name ≥ 80), total ≥ 0.55 |
 | `rejected` | everything else |
 | `confirmed` | set only by a person in the review queue |
@@ -359,7 +405,7 @@ One DuckDB file (`data/reconciliation.duckdb`, configurable). DDL with column co
 | `raw_deals` | yes | every ingested row, untouched except type casting; `raw_record` = all original columns (JSON) |
 | `normalized_deals` | yes | common deal schema + matching keys + `included` / `drop_reason` |
 | `match_candidates` | yes | candidate pairs: 6 feature scores, `total_score`, `algo_status`, `status` (auto_merged / needs_review / rejected / confirmed), `reason` |
-| `deals` | yes | `deal_id, company_id, round_type, amount_usd, close_date, date_source, date_diff_days, lead_investors, source_coverage, primary_sub_industry_id`†, `secondary_tags`† |
+| `deals` | yes | `deal_id, company_id, round_type, amount_usd, amount_disclosed, amount_source, close_date, date_source, date_diff_days, lead_investors, investors, source_coverage, primary_sub_industry_id`†, `secondary_tags`† |
 | `deal_sources` | yes | links each deal to its source rows, keeping each source's own date, amount, round and category |
 | `companies` | yes | `company_id, canonical_name, website_domain, primary_sub_industry_id`†, `secondary_tags`†, plus deal stats |
 | `review_log` | **never** | every manual decision with timestamp and note; mirrored to the committed `data/review_decisions.csv` |
@@ -377,7 +423,7 @@ or open the file in DBeaver or the DuckDB CLI.
 ## Testing and accuracy
 
 ```powershell
-python -m pytest              # 88 tests, a few seconds
+python -m pytest              # 104 tests, a few seconds
 python scripts/accuracy.py    # writes reports/accuracy_latest.md
 ```
 
@@ -390,6 +436,10 @@ python scripts/accuracy.py    # writes reports/accuracy_latest.md
   with the date discrepancy recorded, confirm and reject persisting across reruns, undo, and stable
   IDs. It also checks that `review_decisions.csv` holds no deal data, re-applies decisions on a
   fresh setup, and merges a teammate's pulled decisions without duplicates.
+- `tests/test_real_ingest.py`: the real-export column map on tiny synthetic files shaped like the
+  real ones. Covers the BOM and bad bytes, `--` amounts kept and backfilled, PitchBook `=HYPERLINK`
+  URLs, header row 8, footer rows, status exclusion, Expected dates, CEO columns never stored,
+  real round labels, archive.org links, and the schema-version rebuild.
 
 **Synthetic sample data:** `scripts/generate_sample_data.py` (seed 42) writes about 500 rows per
 source with deliberate hard cases:

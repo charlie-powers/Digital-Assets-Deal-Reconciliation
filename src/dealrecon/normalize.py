@@ -71,11 +71,13 @@ class Normalizer:
         dom_cfg = cfg.get("domain", {})
         self.multi_part_suffixes = {s.lower() for s in dom_cfg.get("multi_part_suffixes", [])}
         self.ignore_domains = {s.lower() for s in dom_cfg.get("ignore_domains", [])}
+        self.wrapper_domains = {s.lower() for s in dom_cfg.get("wrapper_domains", [])}
 
         r = cfg.get("round_type", {})
         self.unknown_label = r.get("unknown_label", "unknown")
         self.default_label = r.get("default_label", "other")
         self.extension_label = r.get("extension_label", "extension")
+        self.ambiguous_patterns = [re.compile(p, re.I) for p in r.get("ambiguous_patterns", [])]
         self.extension_patterns = [re.compile(p, re.I) for p in r.get("extension_patterns", [])]
         self.series_pattern = re.compile(r.get("series_pattern", r"\bseries\s*(?P<letter>[a-z])\b"), re.I)
         self.series_letters = {k.lower(): v for k, v in (r.get("series_letters") or {}).items()}
@@ -120,6 +122,7 @@ class Normalizer:
             return None
         s = str(url).strip().lower()
         s = re.sub(r"^[a-z][a-z0-9+.\-]*://", "", s)            # scheme
+        host_and_path = s
         s = re.split(r"[/?#\s]", s, maxsplit=1)[0]                # path / query
         s = s.split("@")[-1].split(":")[0].strip(".")            # credentials / port
         labels = [label for label in s.split(".") if label]
@@ -129,6 +132,9 @@ class Normalizer:
             return None
         keep = 3 if len(labels) >= 3 and ".".join(labels[-2:]) in self.multi_part_suffixes else 2
         root = ".".join(labels[-keep:])
+        if root in self.wrapper_domains:  # web.archive.org/web/<ts>/<original url>
+            m = re.search(r"/web/[^/]*/(.+)$", host_and_path)
+            return self.domain(m.group(1)) if m else None
         if root in self.ignore_domains:   # linkedin.com etc. say nothing about identity
             return None
         return root
@@ -158,6 +164,8 @@ class Normalizer:
         s = _ascii_lower(str(raw))
         s = re.sub(r"\s*/\s*$", "", s).strip()   # "Early Stage VC / " (blank 2nd column)
         if is_blank(s):
+            return RoundInfo(self.unknown_label, self.unknown_label, False)
+        if any(p.search(s) for p in self.ambiguous_patterns):
             return RoundInfo(self.unknown_label, self.unknown_label, False)
 
         for pattern in self.extension_patterns:

@@ -1,0 +1,63 @@
+# =============================================================================
+# Column map for the SYNTHETIC sample files in data/sample/ (data_source: sample).
+# Used by development runs, tests and scripts/accuracy.py.
+#
+# The REAL exports are mapped in config/column_map.yaml (data_source: raw).
+# Both files use the same keys; see column_map.yaml for the full reference.
+# =============================================================================
+
+required_fields: [company_name, amount, close_date]
+
+sources:
+
+  block:
+    label: The Block
+    files:
+      sample: block_sample.csv
+    read:
+      sheet_name: 0
+      header_row: 0
+      encoding: utf-8
+    id_column: null
+    columns:
+      company_name: Company
+      website: Website
+      round_type: Round
+      amount: Amount
+      close_date: Date
+      announce_date: null
+      lead_investors: Lead Investor
+      investors: null
+      source_category: Category
+      description: Description
+      deal_status: null
+    category_columns: [Category]
+    amount_multiplier: 1
+    date_format: "%Y-%m-%d"
+    ignore_columns: [Other Investors, Country]
+
+  pitchbook:
+    label: PitchBook
+    files:
+      sample: pitchbook_sample.csv
+    read:
+      sheet_name: 0
+      header_row: 0
+      encoding: utf-8
+    id_column: Deal ID
+    columns:
+      company_name: Companies
+      website: Website
+      round_type: [Deal Type, Series]
+      amount: Deal Size
+      close_date: Deal Date
+      announce_date: Announced Date
+      lead_investors: Lead/Sole Investors
+      investors: null
+      source_category: Primary Industry Code
+      description: Description
+      deal_status: null
+    category_columns: [Primary Industry Code]
+    amount_multiplier: 1000000
+    date_format: "%d-%b-%Y"
+    ignore_columns: [Company ID, Deal Status, Investors, HQ Location]

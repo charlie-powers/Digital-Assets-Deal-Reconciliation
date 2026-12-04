@@ -46,7 +46,7 @@ def make_pair(norm):
             "is_extension": r.is_extension,
             "amount_usd": float(d.get("amount", 10_000_000)),
             "match_date": pd.Timestamp(d.get("date", "2022-01-01")),
-            "lead_investors_normalized": "|".join(norm.investors(d.get("investors"))) or None,
+            "investors_normalized": "|".join(norm.investors(d.get("investors"))) or None,
         }
 
     def _make(a: dict, b: dict) -> pd.DataFrame:

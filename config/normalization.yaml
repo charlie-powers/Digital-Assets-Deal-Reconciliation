@@ -68,13 +68,35 @@ domain:
     - co.kr
     - com.br
     - co.in
+    - com.cn
+    - net.cn
+    - org.cn
+    - com.tw
+    - co.za
+    - com.tr
+    - co.nz
     - github.io
     - gitbook.io
     - notion.site
     - vercel.app
     - medium.com
+    - webflow.io
+    - wixsite.com
+    - framer.website
+    - framer.ai
+    - carrd.co
+    - netlify.app
+    - herokuapp.com
+    - pages.dev
+  # Archive links (The Block points dead sites at web.archive.org/web/<ts>/<url>):
+  # the domain is taken from the archived URL instead.
+  wrapper_domains:
+    - archive.org
   # Hosts that say nothing about company identity -> treated as "no website".
   ignore_domains:
+    - t.co          # Twitter link shortener
+    - bit.ly
+    - linktr.ee
     - linkedin.com
     - twitter.com
     - x.com
@@ -95,7 +117,13 @@ round_type:
   default_label: other          # non-blank label that matched no rule
   extension_label: extension
 
-  # 1) EXTENSION / TRANCHE detection runs first. If any pattern matches, the round
+  # 0) AMBIGUOUS labels checked before anything else -> unknown (never auto-merged).
+  #    "Pre-Series A" would otherwise read as series A; "Growth Equity" has no stage.
+  ambiguous_patterns:
+    - 'pre[- ]?series'
+    - 'growth equity'
+
+  # 1) EXTENSION / TRANCHE detection runs next. If any pattern matches, the round
   #    is an extension. A named group (?P<letter>...) gives the base series
   #    (A-1 -> base "series A"); otherwise the base comes from rules 2-3 below.
   extension_patterns:
@@ -122,7 +150,7 @@ round_type:
     - label: seed
       patterns: ['\bseed\b']
     - label: token sale
-      patterns: ['\bico\b', '\bido\b', '\bieo\b', 'token', 'coin offering', 'public sale']
+      patterns: ['\bico\b', '\bido\b', '\bieo\b', '\bsto\b', 'token', 'coin offering', 'public sale']
     - label: debt
       patterns: ['\bdebt\b', '\bloan\b', 'credit facility', 'venture debt']
     - label: M&A
@@ -130,9 +158,12 @@ round_type:
     - label: strategic
       patterns: ['strategic', 'corporate']
     - label: unknown
-      patterns: ['undisclosed', 'early stage vc', 'later stage vc', '^venture', '^vc$', '^unknown$', '^n/?a$', '^-$']
+      # PitchBook "Early/Later Stage VC" without a series, "Series 1/2/3", "Series AA",
+      # "Restart" carry no comparable stage.
+      patterns: ['undisclosed', 'early stage vc', 'later stage vc', '^venture', '^vc$', '^unknown$', '^n/?a$',
+                 '^-$', '\brestart\b', 'series\s*[0-9]', 'series\s*aa\b']
     - label: other
-      patterns: ['grant', '\bipo\b', 'private equity', 'secondary', 'crowdfund']
+      patterns: ['grant', '\bipo\b', 'private equity', 'secondary', 'crowdfund', 'capitalization', 'commitment']
 
 investors:
   # Lead-investor strings are split on these characters, lowercased, stripped of

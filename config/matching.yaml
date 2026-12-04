@@ -50,6 +50,9 @@ auto_merge:
   min_total_score: 0.80
   max_date_gap_days: 90
   max_amount_diff_pct: 15  # |a - b| / max(a, b) * 100
+  # true: a pair where either amount is undisclosed (Block "--") goes to review
+  # instead of auto-merging. false: undisclosed amounts don't block auto-merge.
+  require_amount: true
 
 review:
   # Pairs that pass the hard rules but don't qualify for auto-merge go to review

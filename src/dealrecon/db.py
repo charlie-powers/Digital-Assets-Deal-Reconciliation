@@ -37,12 +37,17 @@ CREATE TABLE IF NOT EXISTS ingest_log (
     run_at                  TIMESTAMP,
     source                  VARCHAR,
     source_file             VARCHAR,
+    rows_skipped            INTEGER,     -- footer / spacer rows removed before ingest
     rows_read               INTEGER,
     rows_included           INTEGER,
     dropped_below_threshold INTEGER,
     dropped_missing_amount  INTEGER,
     dropped_missing_date    INTEGER,
-    dropped_missing_name    INTEGER
+    dropped_missing_name    INTEGER,
+    dropped_excluded_status INTEGER,     -- e.g. PitchBook Failed/Cancelled, Upcoming
+    included_undisclosed_amount INTEGER, -- kept with amount_disclosed = false
+    rows_with_encoding_issues INTEGER,   -- undecodable bytes replaced with U+FFFD
+    rows_with_date_flag     INTEGER      -- expected_close_date | no_close_date
 );
 
 -- ---------------------------------------------------------------------------
@@ -56,13 +61,19 @@ CREATE TABLE IF NOT EXISTS raw_deals (
     company_name        VARCHAR,
     website             VARCHAR,
     round_type          VARCHAR,
-    amount_usd          DOUBLE,
+    amount_usd          DOUBLE,                -- NULL = undisclosed
+    amount_disclosed    BOOLEAN,
     close_date          DATE,
     announce_date       DATE,
+    date_flag           VARCHAR,               -- expected_close_date | no_close_date
     lead_investors      VARCHAR,
+    investors           VARCHAR,
     source_category     VARCHAR,
+    source_categories   JSON,                  -- all raw category fields (taxonomy phase)
     description         VARCHAR,
-    raw_record          JSON,
+    deal_status         VARCHAR,               -- PitchBook Deal Status (NULL for Block)
+    encoding_issue      BOOLEAN,               -- row had undecodable bytes
+    raw_record          JSON,                  -- every original column except exclude_columns
     ingested_at         TIMESTAMP
 );
 
@@ -78,18 +89,23 @@ CREATE TABLE IF NOT EXISTS normalized_deals (
     round_type_normalized      VARCHAR,     -- standard set (seed, series A, extension, unknown...)
     round_base                 VARCHAR,     -- underlying round for extensions (A-1 -> series A)
     is_extension               BOOLEAN,
-    amount_usd                 DOUBLE,
+    amount_usd                 DOUBLE,      -- NULL = undisclosed
+    amount_disclosed           BOOLEAN,
     close_date                 DATE,
     announce_date              DATE,
     match_date                 DATE,        -- close_date, else announce_date
     match_year                 INTEGER,
+    date_flag                  VARCHAR,
+    deal_status                VARCHAR,
     lead_investors             VARCHAR,
     lead_investors_normalized  VARCHAR,     -- '|' separated
+    investors                  VARCHAR,
+    investors_normalized       VARCHAR,     -- all investors, else lead; used for overlap
     source_category            VARCHAR,
     description                VARCHAR,
     name_prefix                VARCHAR,     -- blocking key
     included                   BOOLEAN,     -- passed the ingest filter
-    drop_reason                VARCHAR      -- below_threshold | missing_amount | missing_date | missing_name
+    drop_reason                VARCHAR      -- missing_name | excluded_status | missing_amount | missing_date | below_threshold
 );
 
 -- ---------------------------------------------------------------------------
@@ -161,12 +177,15 @@ CREATE TABLE IF NOT EXISTS deals (
     company_name             VARCHAR,
     round_type               VARCHAR,     -- normalized label
     is_extension             BOOLEAN,
-    amount_usd               DOUBLE,
+    amount_usd               DOUBLE,      -- NULL = undisclosed in every source
+    amount_disclosed         BOOLEAN,
+    amount_source            VARCHAR,     -- source the amount came from (backfill visible)
     close_date               DATE,
-    date_source              VARCHAR,     -- e.g. "pitchbook", "block", "pitchbook:announce_date"
+    date_source              VARCHAR,     -- pitchbook | block | block_announced | pitchbook_announced
     date_diff_days           INTEGER,     -- max - min date across the deal's source rows
     amount_diff_pct          DOUBLE,      -- (max - min) / max across source rows
     lead_investors           VARCHAR,
+    investors                VARCHAR,
     source_coverage          VARCHAR,     -- block | pitchbook | block+pitchbook
     n_source_rows            INTEGER,
     primary_sub_industry_id  VARCHAR,     -- null for now
@@ -187,6 +206,7 @@ CREATE TABLE IF NOT EXISTS deal_sources (
     close_date       DATE,
     announce_date    DATE,
     lead_investors   VARCHAR,
+    investors        VARCHAR,
     source_category  VARCHAR,     -- raw category label (feeds category_crosswalk later)
     is_primary       BOOLEAN,     -- the row whose values were used for the deal
     PRIMARY KEY (deal_id, source_row_id)
@@ -235,6 +255,11 @@ CREATE TABLE IF NOT EXISTS deal_classification_history (
 REBUILT_TABLES = ["ingest_log", "raw_deals", "normalized_deals", "match_candidates",
                   "deals", "deal_sources", "companies"]
 
+# Bump when a REBUILT table's columns change: on open, an older database has its
+# rebuilt tables dropped and recreated (they are regenerated by the next pipeline run).
+# Persistent tables (review_log, taxonomy...) are never touched by this.
+SCHEMA_VERSION = 2
+
 
 def connect(cfg: AppConfig, read_only: bool = False) -> duckdb.DuckDBPyConnection:
     """Open the database (creating folder, file and schema if needed)."""
@@ -261,6 +286,12 @@ def connection(cfg: AppConfig, read_only: bool = False) -> Iterator[duckdb.DuckD
 def init_schema(con: duckdb.DuckDBPyConnection, cfg: AppConfig | None = None) -> None:
     """Create all tables if missing, then load any decisions from the committed
     data/review_decisions.csv that review_log doesn't have yet (see decisions_file.py)."""
+    con.execute("CREATE TABLE IF NOT EXISTS schema_meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
+    row = con.execute("SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
+    if row is None or int(row[0]) != SCHEMA_VERSION:
+        for table in REBUILT_TABLES:
+            con.execute(f"DROP TABLE IF EXISTS {table}")
+        con.execute("INSERT OR REPLACE INTO schema_meta VALUES ('version', ?)", [str(SCHEMA_VERSION)])
     con.execute(SCHEMA_SQL)
     if cfg is not None:
         import_review_decisions(con, cfg.review_decisions)

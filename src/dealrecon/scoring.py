@@ -2,7 +2,7 @@
 
 Input: one row per pair with each side's fields suffixed _a / _b:
     company_name_normalized, website_domain, round_type_normalized, round_base,
-    is_extension, amount_usd, match_date, lead_investors_normalized
+    is_extension, amount_usd (NaN = undisclosed), match_date, investors_normalized
 
 Decision order (first match wins) -- "same company != same deal":
   1. REJECT  different known round types (seed vs series A; extensions compare on
@@ -10,7 +10,8 @@ Decision order (first match wins) -- "same company != same deal":
   2. REJECT  match dates more than hard_rules.max_date_gap_days apart
   3. AUTO    same company AND identical known round (no extension, nothing blank)
              AND gap <= auto_merge.max_date_gap_days AND amount within
-             auto_merge.max_amount_diff_pct AND total >= auto_merge.min_total_score
+             auto_merge.max_amount_diff_pct (an undisclosed amount blocks auto-merge
+             unless auto_merge.require_amount is false) AND total >= min_total_score
              AND websites don't conflict
   4. REVIEW  plausibly the same company (domain match or name similarity >=
              review.min_name_similarity) AND total >= review.min_total_score
@@ -105,9 +106,9 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     out["score_amount"] = ratio
     out["amount_diff_pct"] = (1.0 - ratio) * 100.0
 
-    # --- lead investor overlap
+    # --- investor overlap (full investor list where a source has one, else lead investors)
     out["score_investors"] = [
-        _jaccard(a, b) for a, b in zip(out["lead_investors_normalized_a"], out["lead_investors_normalized_b"])
+        _jaccard(a, b) for a, b in zip(out["investors_normalized_a"], out["investors_normalized_b"])
     ]
 
     # --- weighted average over the features that could be computed
@@ -127,9 +128,11 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
 
     is_conflict = rel == "conflict"
     too_far = (gap > max_gap).to_numpy()
+    amount_missing = out["amount_diff_pct"].isna()
+    amount_ok = (out["amount_diff_pct"] <= float(auto["max_amount_diff_pct"])) |         (amount_missing & (not bool(auto.get("require_amount", True))))
     auto_ok = (same_company & (rel == "same") & ~dom_conflict
                & (gap <= float(auto["max_date_gap_days"]))
-               & (out["amount_diff_pct"] <= float(auto["max_amount_diff_pct"]))
+               & amount_ok
                & (out["total_score"] >= float(auto["min_total_score"])))
     review_ok = plausible & (out["total_score"] >= float(review["min_total_score"]))
 
@@ -173,7 +176,9 @@ def _reasons(out: pd.DataFrame, status: np.ndarray, rel: np.ndarray, too_far: np
             why.append("company match not certain")
         if row.date_gap_days > auto["max_date_gap_days"]:
             why.append(f"dates {row.date_gap_days} days apart")
-        if row.amount_diff_pct > auto["max_amount_diff_pct"]:
+        if pd.isna(row.amount_diff_pct):
+            why.append("amount undisclosed")
+        elif row.amount_diff_pct > auto["max_amount_diff_pct"]:
             why.append(f"amounts differ {row.amount_diff_pct:.0f}%")
         if st == "rejected":
             why.insert(0, "not plausibly the same company" if not plausible[i] else "score too low")

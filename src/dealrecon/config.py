@@ -112,7 +112,10 @@ def load_config(config_dir: Path | None = None, root: Path | None = None,
         review_decisions=_resolve(root, paths.get("review_decisions")),
         min_amount_usd=float(settings.get("ingest", {}).get("min_amount_usd", 1_000_000)),
         source_priority=list(settings.get("merge", {}).get("source_priority", ["pitchbook", "block"])),
-        column_map=load_yaml(config_dir / "column_map.yaml"),
+        # Real exports and the synthetic sample have different headers, so each
+        # data_source has its own column map (settings.yaml -> column_map_files).
+        column_map=load_yaml(config_dir / (settings.get("column_map_files") or {}).get(
+            ds, "column_map.yaml" if ds == "raw" else "column_map.sample.yaml")),
         normalization=load_yaml(config_dir / "normalization.yaml"),
         matching=load_yaml(config_dir / "matching.yaml"),
     )
