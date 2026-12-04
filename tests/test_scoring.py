@@ -108,3 +108,64 @@ def test_thresholds_come_from_config(cfg, make_pair):
     assert score_pairs(pair, cfg.matching).iloc[0]["status"] == "auto_merged"
     strict = {**cfg.matching, "auto_merge": {**cfg.matching["auto_merge"], "max_date_gap_days": 30}}
     assert score_pairs(pair, strict).iloc[0]["status"] == "needs_review"
+
+
+# ---- per-pass rules (config/matching.yaml -> pass_overrides) -----------------
+
+def pass_status(cfg, make_pair, match_pass, a, b):
+    out = score_pairs(make_pair(a, b), cfg.matching_for_pass(match_pass))
+    return out.iloc[0]["status"], out.iloc[0]
+
+
+def test_cross_source_unknown_round_same_site_close_amounts_auto_merges(cfg, make_pair):
+    a = {**FOO, "round": "Seed Round", "date": "2022-09-12", "amount": 20_000_000}
+    b = {**FOO, "round": "Early Stage VC", "date": "2022-09-13", "amount": 20_000_000}
+    st, row = pass_status(cfg, make_pair, "cross_source", a, b)
+    assert st == "auto_merged" and "relaxed" in row["reason"], row["reason"]
+    assert pass_status(cfg, make_pair, "within_source", a, b)[0] == "needs_review"   # cross-source only
+
+
+def test_relaxed_rule_needs_same_site_and_30_days(cfg, make_pair):
+    a = {**FOO, "round": "Seed Round", "date": "2022-09-01", "amount": 20_000_000}
+    b = {**FOO, "round": "Early Stage VC", "date": "2022-10-15", "amount": 20_000_000}   # 44 days
+    assert pass_status(cfg, make_pair, "cross_source", a, b)[0] == "needs_review"
+    b2 = {**b, "domain": None, "date": "2022-09-02"}                                    # no website
+    assert pass_status(cfg, make_pair, "cross_source", a, b2)[0] == "needs_review"
+    b3 = {**b, "date": "2022-09-02", "amount": 30_000_000}                              # amounts disagree
+    assert pass_status(cfg, make_pair, "cross_source", a, b3)[0] == "needs_review"
+
+
+def test_cross_source_same_round_undisclosed_amount_auto_merges(cfg, make_pair):
+    a = {**FOO, "round": "Seed Round", "date": "2019-10-17", "amount": float("nan")}
+    b = {**FOO, "round": "Seed Round / Seed Round", "date": "2019-10-17", "amount": 11_000_000}
+    st, row = pass_status(cfg, make_pair, "cross_source", a, b)
+    assert st == "auto_merged" and "amount undisclosed" in row["reason"]
+    # but an undisclosed amount with a blank round still needs a reviewer
+    b2 = {**b, "round": "Early Stage VC"}
+    assert pass_status(cfg, make_pair, "cross_source", a, b2)[0] == "needs_review"
+
+
+def test_preseed_vs_seed_is_adjacent_cross_source_only(cfg, make_pair):
+    a = {**FOO, "round": "Pre-Seed", "date": "2022-08-23", "amount": 2_000_000}
+    b = {**FOO, "round": "Seed Round / Seed Round", "date": "2022-08-23", "amount": 2_000_000}
+    st, row = pass_status(cfg, make_pair, "cross_source", a, b)
+    assert st == "auto_merged" and row["round_relation"] == "adjacent", row["reason"]
+    assert pass_status(cfg, make_pair, "within_source", a, b)[0] == "rejected"
+    # seed vs series A is still a hard conflict
+    c = {**b, "round": "Series A"}
+    assert pass_status(cfg, make_pair, "cross_source", a | {"round": "Seed"}, c)[0] == "rejected"
+
+
+def test_within_source_over_90_days_rejected_31_to_90_reviewed(cfg, make_pair):
+    a = {**FOO, "round": "Pre-Seed", "date": "2020-03-03", "amount": float("nan")}
+    st45, _ = pass_status(cfg, make_pair, "within_source", a, {**a, "date": "2020-04-17"})
+    st120, row = pass_status(cfg, make_pair, "within_source", a, {**a, "date": "2020-07-01"})
+    assert st45 == "needs_review"
+    assert st120 == "rejected" and "different deals" in row["reason"]
+
+
+def test_series_d_e_f_are_different_rounds(cfg, make_pair):
+    a = {**FOO, "round": "Series D", "date": "2026-03-27", "amount": 1_600_000_000}
+    b = {**FOO, "round": "Series E", "date": "2026-04-01", "amount": 1_000_000_000}
+    st, row = status(cfg, make_pair, a, b)
+    assert st == "rejected" and row["round_relation"] == "conflict"

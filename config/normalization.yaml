@@ -111,7 +111,7 @@ domain:
 
 round_type:
   # Output labels (the standard set): pre-seed, seed, series A, series B, series C,
-  # series D+, strategic, extension, token sale, debt, M&A, other, unknown.
+  # series D, series E, series F, series G+, strategic, extension, token sale, debt, M&A, other, unknown.
   # "unknown" = blank or generic label (e.g. PitchBook "Early Stage VC" with no series).
   unknown_label: unknown
   default_label: other          # non-blank label that matched no rule
@@ -141,7 +141,10 @@ round_type:
     a: series A
     b: series B
     c: series C
-  series_later_label: series D+
+    d: series D
+    e: series E
+    f: series F
+  series_later_label: series G+
 
   # 3) Ordered keyword rules: first match wins. Regexes, matched case-insensitively.
   rules:

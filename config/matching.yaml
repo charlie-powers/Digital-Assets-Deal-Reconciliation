@@ -30,6 +30,7 @@ round_scores:
   same: 1.0         # both known and identical
   extension: 0.6    # one/both an extension with a compatible base round
   unknown: 0.5      # one/both blank or generic
+  adjacent: 0.7     # labels listed together in round_adjacent (pre-seed ~ seed)
   conflict: 0.0     # different known rounds (also a hard reject, see below)
 
 # HARD RULES (applied before any score): same company != same deal.
@@ -60,10 +61,37 @@ review:
   # name similarity >= min_name_similarity). Otherwise rejected.
   min_total_score: 0.55
   min_name_similarity: 80
+  # Pairs further apart than this are rejected instead of reviewed
+  # (null = hard_rules.max_date_gap_days).
+  max_date_gap_days: null
+
+# RELAXED AUTO-MERGE (off by default; switched on for cross_source below).
+# A pair that fails the strict auto_merge rules still auto-merges when it has
+# the same website domain, is within max_date_gap_days, scores >= min_total_score, AND:
+#   - one/both round types are unknown or adjacent (see round_adjacent), and both
+#     amounts are disclosed and within max_amount_diff_pct;
+#   - OR the round is identical and an amount is undisclosed (needs
+#     allow_undisclosed_amount). The deal then takes the disclosed amount.
+relaxed_auto_merge:
+  enabled: false
+  max_date_gap_days: 30
+  max_amount_diff_pct: 15
+  min_total_score: 0.80
+  allow_undisclosed_amount: true
+
+# Round labels that different sources use for the same deal. A pair with
+# different labels from one group is "adjacent" instead of a round conflict:
+# reviewed, or relaxed-auto-merged. (Set per pass below.)
+round_adjacent: []
 
 # Optional per-pass overrides of the sections above, e.g. to be stricter when
 # deduplicating within one source:
 #   within_source: {auto_merge: {max_date_gap_days: 30}}
 pass_overrides:
-  within_source: {}
-  cross_source: {}
+  within_source:
+    # Same-source pairs more than 90 days apart are separate deals (31-90 days -> review).
+    review: {max_date_gap_days: 90}
+  cross_source:
+    relaxed_auto_merge: {enabled: true}
+    # The Block often calls a round "Pre-Seed" that PitchBook calls "Seed Round".
+    round_adjacent: [[pre-seed, seed]]

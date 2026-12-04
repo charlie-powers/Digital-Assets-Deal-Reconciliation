@@ -131,7 +131,10 @@ deal (`deals.amount_source` says which source supplied it).
 - PitchBook: Series / Deal Type 2 / Deal Type are joined. `Series A1/A2/B1...` → extension of A/B...;
   `Early/Later Stage VC` with no series, `Series 1/2/3`, `Series AA`, `Restart` → `unknown`.
   Angel and accelerator deals → pre-seed.
-- `unknown` and extension rounds never auto-merge; they go to review.
+- Series D, E and F are separate round types (G and later → `series G+`), so Series D vs Series E
+  is a round conflict.
+- Extension rounds never auto-merge. `unknown` rounds auto-merge only through the cross-source
+  relaxed rule (see *Routing*); otherwise they go to review.
 
 **Shared-host websites:** Block links dead sites to `web.archive.org/web/<ts>/<url>`; the domain
 is taken from the archived URL (`wrapper_domains`). `t.co`, `bit.ly` and `linktr.ee` count as no
@@ -224,7 +227,7 @@ them). `review_log` and the taxonomy tables are never touched.
   generic hosts (linkedin.com, twitter.com, ...) count as no website. If the website is blank but
   the company name is itself a domain ("foo.xyz"), that domain is used. **Domain is the strongest
   identity signal.**
-- *Round type:* mapped to `pre-seed, seed, series A, series B, series C, series D+, strategic,
+- *Round type:* mapped to `pre-seed, seed, series A, series B, series C, series D, series E, series F, series G+, strategic,
   extension, token sale, debt, M&A, other`, plus `unknown` for blank or generic labels such as
   PitchBook "Early Stage VC" with no series. **Extension detection runs first and is explicit:**
   `A-1`, `A1`, `A+`, `Series A extension`, tranche, second close, bridge, follow-on. An extension
@@ -251,7 +254,7 @@ blocking produced against the all-vs-all count (sample data: about 4,100 against
 |---|---|
 | domain | 1 same root domain, 0 both present and different, *left out* if missing on a side |
 | name | rapidfuzz `token_set_ratio` of normalized names ÷ 100 |
-| round | same 1.0 · extension-compatible 0.6 · blank on a side 0.5 · conflict 0 |
+| round | same 1.0 · adjacent (pre-seed ~ seed, cross-source) 0.7 · extension-compatible 0.6 · blank on a side 0.5 · conflict 0 |
 | date | 1 − gap_days ÷ 180 |
 | amount | smaller ÷ larger (*left out* if either amount is undisclosed) |
 | investors | Jaccard overlap of normalized investors: the full investor list where a source has one (Block, PitchBook), else lead investors (*left out* if missing) |
@@ -261,15 +264,20 @@ blocking produced against the all-vs-all count (sample data: about 4,100 against
 ### 4. Hard rules: same company ≠ same deal
 Companies raise many rounds, so these run before any score:
 - **Different normalized round types (seed vs series A) → never the same deal.** Extensions compare
-  on their base round, so A-1 vs seed is a conflict but A-1 vs series A is not.
-- **Close dates more than 180 days apart → different deals.**
-- **An extension, tranche, or blank round type on either side → never auto-merged.** The pair goes
-  to review if it plausibly involves the same company, otherwise it is rejected.
+  on their base round, so A-1 vs seed is a conflict but A-1 vs series A is not. Exception:
+  labels listed together in `round_adjacent` (cross-source: The Block "Pre-Seed" vs PitchBook
+  "Seed Round") are *adjacent*, not a conflict.
+- **Close dates more than 180 days apart → different deals.** Within one source the limit is
+  90 days (`pass_overrides.within_source.review.max_date_gap_days`); 31-90 days goes to review.
+- **An extension or tranche on either side → never auto-merged.** A blank (`unknown`) round
+  auto-merges only through the cross-source relaxed rule below; otherwise the pair goes to review
+  if it plausibly involves the same company, else it is rejected.
 
 ### 5. Routing
 | Status | When |
 |---|---|
 | `auto_merged` | same company (domain match, or name ≥ 90 with no conflicting website) **and** identical known round **and** ≤ 90 days **and** amounts within ±15% (an undisclosed amount sends the pair to review while `auto_merge.require_amount: true`) **and** total ≥ 0.80 |
+| `auto_merged` (relaxed, cross-source only) | **same website domain and** ≤ 30 days **and** total ≥ 0.80 **and** either (a) round unknown or adjacent on a side and both amounts disclosed and within ±15%, or (b) identical round with an amount undisclosed (the deal then takes the disclosed amount). `relaxed_auto_merge` in `matching.yaml` |
 | `needs_review` | passes the hard rules, looks like the same company (domain match or name ≥ 80), total ≥ 0.55 |
 | `rejected` | everything else |
 | `confirmed` | set only by a person in the review queue |
@@ -316,7 +324,12 @@ Rules of thumb:
 - **Blocking too slow / too many pairs** on real data: raise `blocking.name_prefix_length` to 4.
   The run log warns when one prefix block is very large.
 - **Stricter dedup inside a source:** use `pass_overrides.within_source`, for example
-  `{auto_merge: {max_date_gap_days: 30}}`.
+  `{auto_merge: {max_date_gap_days: 30}}`. It currently sets `review: {max_date_gap_days: 90}`.
+- **Relaxed cross-source auto-merge** (`relaxed_auto_merge`, enabled in
+  `pass_overrides.cross_source`): to turn it off, set `enabled: false` there. To make it stricter,
+  lower `max_date_gap_days` or `max_amount_diff_pct`, or set `allow_undisclosed_amount: false`.
+- **Adjacent rounds:** `pass_overrides.cross_source.round_adjacent` lists label groups that the
+  two sources use for the same round. The clustering round guard treats them as one round.
 - Within one source, an extension and its base round (Series A and A-1) are usually separate
   deals, yet the rules send them to review as required. If they swamp the queue on real data,
   consider an override that rejects extension-vs-base pairs within the same source.
@@ -423,7 +436,7 @@ or open the file in DBeaver or the DuckDB CLI.
 ## Testing and accuracy
 
 ```powershell
-python -m pytest              # 104 tests, a few seconds
+python -m pytest              # 117 tests, a few seconds
 python scripts/accuracy.py    # writes reports/accuracy_latest.md
 ```
 

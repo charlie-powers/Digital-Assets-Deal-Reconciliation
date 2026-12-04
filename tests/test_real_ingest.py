@@ -162,10 +162,9 @@ def test_matched_deal_backfills_amount_and_uses_pitchbook_date(raw_cfg):
     run_all(raw_cfg)
     pair = q(raw_cfg, "SELECT pair_id, status, reason FROM match_candidates "
                       "WHERE source_row_id_b = 'pitchbook:1001-01T'").iloc[0]
-    assert pair["status"] == "needs_review"            # undisclosed amount blocks auto-merge
-    assert "amount undisclosed" in pair["reason"]
-    with connection(raw_cfg) as con:
-        record_decision(con, raw_cfg, pair["pair_id"], "confirmed")
+    # same round + same website + 5 days apart: relaxed auto-merge despite the undisclosed amount
+    assert pair["status"] == "auto_merged"
+    assert "relaxed auto-merge" in pair["reason"] and "amount undisclosed" in pair["reason"]
     d = q(raw_cfg, "SELECT * FROM deals WHERE source_coverage = 'block+pitchbook'").iloc[0]
     assert d["amount_usd"] == 4_000_000 and bool(d["amount_disclosed"]) and d["amount_source"] == "pitchbook"
     assert d["date_source"] == "pitchbook"
@@ -176,9 +175,24 @@ def test_matched_deal_backfills_amount_and_uses_pitchbook_date(raw_cfg):
     assert pd.isna(single["amount_usd"]) and not bool(single["amount_disclosed"])
 
 
+def test_undisclosed_amount_goes_to_review_without_relaxed_rule(raw_cfg):
+    matching = dict(raw_cfg.matching)
+    matching["pass_overrides"] = {**matching["pass_overrides"], "cross_source": {}}
+    cfg = replace(raw_cfg, matching=matching)
+    run_all(cfg)
+    pair = q(cfg, "SELECT pair_id, status, reason FROM match_candidates "
+                  "WHERE source_row_id_b = 'pitchbook:1001-01T'").iloc[0]
+    assert pair["status"] == "needs_review" and "amount undisclosed" in pair["reason"]
+    with connection(cfg) as con:      # a reviewer's confirm backfills the amount the same way
+        record_decision(con, cfg, pair["pair_id"], "confirmed")
+    d = q(cfg, "SELECT * FROM deals WHERE source_coverage = 'block+pitchbook'").iloc[0]
+    assert d["amount_usd"] == 4_000_000 and d["amount_source"] == "pitchbook"
+
+
 def test_require_amount_flag_allows_auto_merge(raw_cfg):
     matching = dict(raw_cfg.matching)
     matching["auto_merge"] = {**matching["auto_merge"], "require_amount": False}
+    matching["pass_overrides"] = {**matching["pass_overrides"], "cross_source": {}}
     cfg = replace(raw_cfg, matching=matching)
     run_all(cfg)
     status = q(cfg, "SELECT status FROM match_candidates WHERE source_row_id_b = 'pitchbook:1001-01T'").iloc[0, 0]
@@ -200,6 +214,8 @@ def test_old_schema_is_rebuilt(raw_cfg):
     ("Commitment", "other"), ("Series 1 / Series 1 / Early Stage VC", "unknown"),
     ("Series AA / Series AA / Later Stage VC", "unknown"), ("Restart - Early VC", "unknown"),
     ("Series A / Series A / Early Stage VC", "series A"), ("Seed Round / Seed Round", "seed"),
+    ("Series D", "series D"), ("Series E / Series E / Later Stage VC", "series E"), ("Series F", "series F"),
+    ("Series H / Series H / Later Stage VC", "series G+"),
 ])
 def test_real_round_labels(label, expected):
     norm = Normalizer(load_config(data_source="raw").normalization)

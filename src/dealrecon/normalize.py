@@ -81,7 +81,7 @@ class Normalizer:
         self.extension_patterns = [re.compile(p, re.I) for p in r.get("extension_patterns", [])]
         self.series_pattern = re.compile(r.get("series_pattern", r"\bseries\s*(?P<letter>[a-z])\b"), re.I)
         self.series_letters = {k.lower(): v for k, v in (r.get("series_letters") or {}).items()}
-        self.series_later_label = r.get("series_later_label", "series D+")
+        self.series_later_label = r.get("series_later_label", "series G+")
         self.round_rules = [
             (rule["label"], [re.compile(p, re.I) for p in rule.get("patterns", [])])
             for rule in r.get("rules", [])

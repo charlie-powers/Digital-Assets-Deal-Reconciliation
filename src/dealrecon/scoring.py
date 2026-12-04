@@ -13,9 +13,13 @@ Decision order (first match wins) -- "same company != same deal":
              auto_merge.max_amount_diff_pct (an undisclosed amount blocks auto-merge
              unless auto_merge.require_amount is false) AND total >= min_total_score
              AND websites don't conflict
+  3b AUTO    relaxed_auto_merge (if enabled): same domain, within its date gap and
+             score, and either unknown/adjacent round with amounts agreeing, or the
+             same round with an undisclosed amount
   4. REVIEW  plausibly the same company (domain match or name similarity >=
              review.min_name_similarity) AND total >= review.min_total_score
              -> this is where extensions, tranches and blank round types land
+             (pairs beyond review.max_date_gap_days are rejected instead)
   5. REJECT  everything else
 
 All numbers come from config/matching.yaml.
@@ -92,8 +96,14 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     rel = round_relation(out["round_type_normalized_a"], out["round_type_normalized_b"],
                          out["round_base_a"], out["round_base_b"],
                          out["is_extension_a"], out["is_extension_b"])
+    adjacent = [set(g) for g in (mcfg.get("round_adjacent") or [])]
+    if adjacent:
+        na, nb = out["round_type_normalized_a"].to_numpy(), out["round_type_normalized_b"].to_numpy()
+        no_ext = ~(out["is_extension_a"].astype(bool) | out["is_extension_b"].astype(bool)).to_numpy()
+        is_adj = np.array([x != y and any({x, y} <= g for g in adjacent) for x, y in zip(na, nb)], dtype=bool)
+        rel = np.where((rel == "conflict") & no_ext & is_adj, "adjacent", rel)
     out["round_relation"] = rel
-    out["score_round"] = pd.Series(rel, index=out.index).map(rs).astype(float)
+    out["score_round"] = pd.Series(rel, index=out.index).map(lambda r: rs.get(r, 0.5)).astype(float)
 
     # --- date gap
     gap = (pd.to_datetime(out["match_date_a"]) - pd.to_datetime(out["match_date_b"])).dt.days.abs()
@@ -134,20 +144,34 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
                & (gap <= float(auto["max_date_gap_days"]))
                & amount_ok
                & (out["total_score"] >= float(auto["min_total_score"])))
-    review_ok = plausible & (out["total_score"] >= float(review["min_total_score"]))
+    relaxed = np.zeros(len(out), dtype=bool)
+    ra = mcfg.get("relaxed_auto_merge") or {}
+    if ra.get("enabled"):
+        base = (dom_eq & (gap <= float(ra["max_date_gap_days"]))
+                & (out["total_score"] >= float(ra["min_total_score"]))).to_numpy()
+        loose_round = np.isin(rel, ["unknown", "adjacent"])
+        amounts_agree = (out["amount_diff_pct"] <= float(ra["max_amount_diff_pct"])).to_numpy()
+        p_round = base & loose_round & amounts_agree
+        p_amount = base & (rel == "same") & amount_missing.to_numpy() & bool(ra.get("allow_undisclosed_amount"))
+        relaxed = (p_round | p_amount) & ~auto_ok.to_numpy()
+        auto_ok = auto_ok | relaxed
+    review_gap = review.get("max_date_gap_days")
+    review_far = (gap > float(review_gap)).to_numpy() if review_gap is not None else np.zeros(len(out), bool)
+    review_ok = plausible & (out["total_score"] >= float(review["min_total_score"])) & ~review_far
 
     status = np.select([is_conflict, too_far, auto_ok, review_ok],
                        ["rejected", "rejected", "auto_merged", "needs_review"], default="rejected")
     out["algo_status"] = status
     out["status"] = status
     out["reason"] = _reasons(out, status, rel, too_far, dom_conflict.to_numpy(), same_company.to_numpy(),
-                             plausible.to_numpy(), mcfg)
+                             plausible.to_numpy(), mcfg, relaxed, review_far)
     return out
 
 
 def _reasons(out: pd.DataFrame, status: np.ndarray, rel: np.ndarray, too_far: np.ndarray,
              dom_conflict: np.ndarray, same_company: np.ndarray, plausible: np.ndarray,
-             mcfg: dict[str, Any]) -> list[str]:
+             mcfg: dict[str, Any], relaxed: np.ndarray | None = None,
+             review_far: np.ndarray | None = None) -> list[str]:
     """Human-readable explanation for each pair's routing (shown in the review queue)."""
     auto = mcfg["auto_merge"]
     max_gap = mcfg["hard_rules"]["max_date_gap_days"]
@@ -162,14 +186,25 @@ def _reasons(out: pd.DataFrame, status: np.ndarray, rel: np.ndarray, too_far: np
         if too_far[i]:
             reasons.append(f"dates {row.date_gap_days} days apart (> {max_gap})")
             continue
+        if st == "auto_merged" and relaxed is not None and relaxed[i]:
+            what = ("amount undisclosed" if pd.isna(row.amount_diff_pct)
+                    else "round types adjacent" if rel[i] == "adjacent" else "round type blank on one side")
+            reasons.append(f"relaxed auto-merge: same website, {row.date_gap_days} days apart, {what}")
+            continue
         if st == "auto_merged":
             reasons.append("high confidence: same company, same round, close dates and amounts agree")
+            continue
+        if review_far is not None and review_far[i]:
+            reasons.append(f"dates {row.date_gap_days} days apart (> {mcfg['review']['max_date_gap_days']} "
+                           "for this pass) - treated as different deals")
             continue
         why = []
         if rel[i] == "extension":
             why.append("extension/tranche involved")
         if rel[i] == "unknown":
             why.append("round type blank on one side")
+        if rel[i] == "adjacent":
+            why.append(f"adjacent round types ({row.round_type_normalized_a} vs {row.round_type_normalized_b})")
         if dom_conflict[i]:
             why.append("websites differ")
         if not same_company[i]:

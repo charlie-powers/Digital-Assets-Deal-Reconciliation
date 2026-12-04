@@ -90,10 +90,16 @@ class ConstrainedUnionFind:
         return True
 
 
-def cluster_rows(rows: pd.DataFrame, pairs: pd.DataFrame) -> tuple[dict[str, str], dict[str, int]]:
-    """Map each source_row_id to a cluster root. Returns (row -> root, stats)."""
+def cluster_rows(rows: pd.DataFrame, pairs: pd.DataFrame,
+                 round_adjacent: list[list[str]] | None = None) -> tuple[dict[str, str], dict[str, int]]:
+    """Map each source_row_id to a cluster root. Returns (row -> root, stats).
+
+    Labels in one round_adjacent group (pre-seed ~ seed) count as the same round
+    for the transitive-chain guard."""
+    canon = {label: group[-1] for group in (round_adjacent or []) for label in group}
     known_round = {
-        r.source_row_id: (None if r.is_extension or r.round_type_normalized == UNKNOWN else r.round_type_normalized)
+        r.source_row_id: (None if r.is_extension or r.round_type_normalized == UNKNOWN
+                          else canon.get(r.round_type_normalized, r.round_type_normalized))
         for r in rows.itertuples(index=False)
     }
     manual_reject = pairs[(pairs["status"] == "rejected") & (pairs["decided_by"] == "manual")]
@@ -136,7 +142,7 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
     """).df()
     norm = Normalizer(cfg.normalization)
 
-    mapping, cstats = cluster_rows(rows, pairs)
+    mapping, cstats = cluster_rows(rows, pairs, cfg.matching_for_pass("cross_source").get("round_adjacent"))
     rows["_root"] = rows["source_row_id"].map(mapping)
     prio = {s: i for i, s in enumerate(cfg.source_priority)}
     rows["_prio"] = rows["source"].map(prio).fillna(len(prio))

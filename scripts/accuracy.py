@@ -103,8 +103,12 @@ def main() -> None:
     review = pair(cands[cands["algo_status"] == "needs_review"])
 
     # Pairs that the rules say must never be auto-merged.
-    hard = set(inc.loc[inc["is_extension"] | (inc["round_type_normalized"] == "unknown"), "source_row_id"])
-    must_review_true = {p for p in truth if p[0] in hard or p[1] in hard}
+    # Extensions must always be reviewed. A blank round may be auto-merged only
+    # cross-source by matching.yaml relaxed_auto_merge (same website, <=30 days, amounts agree).
+    ext = set(inc.loc[inc["is_extension"], "source_row_id"])
+    blank = set(inc.loc[inc["round_type_normalized"] == "unknown", "source_row_id"])
+    must_review_true = {p for p in truth if p[0] in ext or p[1] in ext}
+    blank_true = {p for p in truth if (p[0] in blank or p[1] in blank) and p not in must_review_true}
     deal_of = dict(zip(inc["source_row_id"], inc["true_deal_id"]))
     comp_of = dict(zip(inc["source_row_id"], inc["true_company_id"]))
     same_company_diff_deal_merged = [p for p in auto
@@ -128,9 +132,12 @@ def main() -> None:
             "caught_recall": round(len((a | rv) & t) / len(t), 4) if t else 1.0,
         }
     results["hard_rules"] = {
-        "true_pairs_requiring_review (extension/blank round)": len(must_review_true),
+        "true pairs with an extension (must be reviewed)": len(must_review_true),
         "  ...of which auto-merged (must be 0)": len(must_review_true & auto),
         "  ...of which routed to review": len(must_review_true & review),
+        "true pairs with a blank round": len(blank_true),
+        "  ...auto-merged by relaxed_auto_merge": len(blank_true & auto),
+        "  ...routed to review": len(blank_true & review),
         "same company, different deal, auto-merged (must be 0)": len(same_company_diff_deal_merged),
     }
 
