@@ -30,6 +30,8 @@
 #                           from the other source
 #   category_columns        raw category fields copied into raw_deals.source_categories
 #                           (JSON) for the taxonomy phase
+#   link_column             original column with a link to the deal / company page,
+#                           shown as a clickable link on the review card
 # =============================================================================
 
 required_fields: [company_name]
@@ -66,7 +68,8 @@ sources:
     amount_multiplier: 1000000       # Amount ($MM)
     date_format: "%m/%d/%Y"          # 3/13/2026
     category_columns: [Category, Subcategory, Blockchain]
-    ignore_columns: [Deal Link, Valuation ($MM), Deal Type, X (Twitter), Headquarters, Year Founded]
+    link_column: Deal Link           # shown as a link on the review card
+    ignore_columns: [Valuation ($MM), Deal Type, X (Twitter), Headquarters, Year Founded]
 
   # --------------------------------------------------------------------------
   # PitchBook: PitchBook_Search_Result_Columns_*.xlsx, sheet "Data", ~8.4k deals,
@@ -84,6 +87,7 @@ sources:
     # Personal data about individuals: never ingested.
     exclude_columns: [CEO PBId, CEO (at time of deal), CEO Phone, CEO Email, CEO Biography, CEO Education]
     id_column: Deal ID
+    link_column: View Company Online   # shown as a link on the review card
     columns:
       company_name: Companies
       website: Company Website

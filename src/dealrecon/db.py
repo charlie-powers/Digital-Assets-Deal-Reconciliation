@@ -151,7 +151,8 @@ CREATE TABLE IF NOT EXISTS review_log (
     reviewer         VARCHAR,
     algo_status      VARCHAR,            -- what the algorithm had said, for auditing
     total_score      DOUBLE,
-    decided_at       TIMESTAMP NOT NULL
+    decided_at       TIMESTAMP NOT NULL,
+    date_from_row    VARCHAR             -- confirmed only: keep this row's date for the merged deal
 );
 
 -- ---------------------------------------------------------------------------
@@ -293,6 +294,8 @@ def init_schema(con: duckdb.DuckDBPyConnection, cfg: AppConfig | None = None) ->
             con.execute(f"DROP TABLE IF EXISTS {table}")
         con.execute("INSERT OR REPLACE INTO schema_meta VALUES ('version', ?)", [str(SCHEMA_VERSION)])
     con.execute(SCHEMA_SQL)
+    # review_log is persistent, so new columns are added in place (never dropped).
+    con.execute("ALTER TABLE review_log ADD COLUMN IF NOT EXISTS date_from_row VARCHAR")
     if cfg is not None:
         import_review_decisions(con, cfg.review_decisions)
 

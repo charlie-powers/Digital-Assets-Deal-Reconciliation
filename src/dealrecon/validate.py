@@ -82,7 +82,7 @@ def validate_file(path: Path, source: str, cfg: AppConfig, sample_rows: int | No
     report.rows_checked = len(df)
     report.headers = list(df.columns)
     required = set(required_fields_for(cfg.column_map, scfg))
-    used: set[str] = set(scfg.get("category_columns") or [])
+    used: set[str] = set(scfg.get("category_columns") or []) | ({scfg["link_column"]} if scfg.get("link_column") else set())
     if skipped:
         report.parse_stats["rows skipped (blank " + ", ".join(scfg.get("skip_rows_without") or []) + ")"] = str(skipped)
     if scfg.get("exclude_columns"):

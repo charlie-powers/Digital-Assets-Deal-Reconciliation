@@ -11,6 +11,7 @@ All SQL lives in dealrecon.queries. All writes go through dealrecon.pipeline / d
 
 from __future__ import annotations
 
+import html
 import math
 
 import _bootstrap  # noqa: F401
@@ -18,6 +19,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
+from dealrecon.clustering import preview_merged_date
 from dealrecon.config import load_config
 from dealrecon.db import connect, connection
 from dealrecon.pipeline import run_all
@@ -87,26 +89,47 @@ CARD_FIELDS = [
     ("Round (normalized)", "round_type_normalized"), ("Amount (USD)", "amount_usd"),
     ("Close date", "close_date"), ("Announce date", "announce_date"),
     ("Lead investors", "lead_investors"), ("Category (raw)", "source_category"),
-    ("Description", "description"), ("Source row id", "source_row_id"),
+    ("Description", "description"), ("Source link", "source_link"), ("Source row id", "source_row_id"),
 ]
-NO_HIGHLIGHT = {"source_row_id", "description", "source_category"}  # always differ, not informative
+NO_HIGHLIGHT = {"source_row_id", "description", "source_category", "source_link"}  # always differ
+LINK_LABELS = {"block": "The Block deal page", "pitchbook": "View on PitchBook"}
+LINK_COLUMNS = {src: scfg.get("link_column") for src, scfg in cfg.sources.items() if scfg.get("link_column")}
+
+
+def cell_html(field: str, side: dict) -> str:
+    """One comparison-table cell; links become clickable (http/https only)."""
+    if field == "source_link":
+        url = side.get("source_link")
+        if isinstance(url, str) and url.lower().startswith(("http://", "https://")):
+            label = LINK_LABELS.get(side["source"], "Open source page")
+            return (f'<a href="{html.escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">'
+                    f"{html.escape(label)} &#8599;</a>")
+        return "-"
+    return html.escape(fmt_value(field, side.get(field)))
 
 
 def render_card(p: dict, a: dict, b: dict) -> None:
     """Side-by-side comparison with differing fields highlighted, plus score breakdown."""
     col_a, col_b = f"A: {a['source']}", f"B: {b['source']}" + (" (2)" if a["source"] == b["source"] else "")
-    rows, differs = [], []
+    body = []
     for label, field in CARD_FIELDS:
         va, vb = fmt_value(field, a.get(field)), fmt_value(field, b.get(field))
-        rows.append({"Field": label, col_a: va, col_b: vb})
-        differs.append(field not in NO_HIGHLIGHT and va.strip().lower() != vb.strip().lower())
-    card = pd.DataFrame(rows).set_index("Field")
-    flags = dict(zip(card.index, differs))
-    styled = card.style.apply(lambda r: [HIGHLIGHT if flags[r.name] else ""] * len(r), axis=1)
+        differs = field not in NO_HIGHLIGHT and va.strip().lower() != vb.strip().lower()
+        style = f' style="{HIGHLIGHT}"' if differs else ""
+        body.append(f"<tr{style}><th>{html.escape(label)}</th><td>{cell_html(field, a)}</td>"
+                    f"<td>{cell_html(field, b)}</td></tr>")
+    table = (
+        "<style>.dr-card{width:100%;border-collapse:collapse;font-size:0.9rem}"
+        ".dr-card th,.dr-card td{border:1px solid rgba(128,128,128,0.3);padding:4px 8px;text-align:left;"
+        "vertical-align:top}.dr-card thead th{font-weight:600}.dr-card tbody th{font-weight:500;white-space:nowrap}"
+        ".dr-card td{word-break:break-word}</style>"
+        f'<table class="dr-card"><thead><tr><th>Field</th><th>{html.escape(col_a)}</th>'
+        f"<th>{html.escape(col_b)}</th></tr></thead><tbody>{''.join(body)}</tbody></table>"
+    )
 
     left, right = st.columns([3, 2])
     with left:
-        st.dataframe(styled, use_container_width=True, height=(len(card) + 1) * 35 + 3)
+        st.markdown(table, unsafe_allow_html=True)
     with right:
         st.metric("Total score", f"{p['total_score']:.2f}",
                   help="Weighted average of the feature scores (config/matching.yaml)")
@@ -162,8 +185,9 @@ def decide(pid: str, decision: str, next_pid: str | None) -> None:
 
     Runs before the page re-renders, so it opens its own connection."""
     note = st.session_state.get(f"note_{pid}")
+    keep_date = st.session_state.get(f"datepick_{pid}") if decision == "confirmed" else None
     with connection(cfg) as c:
-        record_decision(c, cfg, pid, decision, note, rebuild=decision != "skipped")
+        record_decision(c, cfg, pid, decision, note, rebuild=decision != "skipped", date_from_row=keep_date)
     if decision == "skipped":
         st.session_state.setdefault("skipped", set()).add(pid)
     st.session_state["reviewed_session"] = st.session_state.get("reviewed_session", 0) + 1
@@ -281,9 +305,27 @@ try:
             next_pid = ids[pos + 1] if pos + 1 < len(ids) else (ids[pos - 1] if pos > 0 else None)
             st.caption(f"Pair {pos + 1:,} of {len(ids):,} · keys: **Y** match · **N** not a match · **S** skip "
                        "(click the page background first if a text box has focus)")
-            detail = pair_detail(con, pid)
+            detail = pair_detail(con, pid, LINK_COLUMNS)
             if detail:
                 render_card(*detail)
+                _, side_a, side_b = detail
+
+                def side_date(side: dict) -> str:
+                    if pd.notna(side.get("close_date")):
+                        return f"{fmt_value('close_date', side['close_date'])} ({side['source']} close date)"
+                    return f"{fmt_value('announce_date', side.get('announce_date'))} ({side['source']} announce date)"
+
+                date_choices = {None: "Normal rule", side_a["source_row_id"]: f"A's date: {side_date(side_a)}",
+                                side_b["source_row_id"]: f"B's date: {side_date(side_b)}"}
+                keep = st.radio("Date to keep if you press Match", list(date_choices), format_func=date_choices.get,
+                                horizontal=True, key=f"datepick_{pid}",
+                                help="Override the date rule when you've checked the source and the other "
+                                     "date is correct. Saved with the decision and re-applied on every rerun.")
+                merged_date, _src, rule = preview_merged_date(con, cfg, side_a["source_row_id"],
+                                                             side_b["source_row_id"], keep)
+                if keep:
+                    rule = f"your override: keep {'A' if keep == side_a['source_row_id'] else 'B'}'s date"
+                st.info(f"**If merged:** close_date = **{fmt_value('close_date', merged_date)}** (rule: {rule})")
                 st.text_input("Note (optional)", key=f"note_{pid}")
                 b1, b2, b3, _ = st.columns([1, 1, 1, 3])
                 b1.button(BTN_MATCH, type="primary", use_container_width=True,

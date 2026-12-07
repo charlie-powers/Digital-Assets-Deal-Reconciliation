@@ -123,9 +123,15 @@ The app reads the real exports by default (`data_source: raw`). The repo also sh
 All raw category fields are copied to `raw_deals.source_categories` (JSON) for the taxonomy
 phase. Every other original column is kept in `raw_deals.raw_record`.
 
-**Merged deal values:** a matched deal takes PitchBook's Deal Date as `close_date`
-(`date_source = pitchbook`); a Block-only deal uses the Block announcement date
-(`date_source = block_announced`). The amount is the first *disclosed* amount in
+**Merged deal values:** `close_date` is chosen in this order (`clustering.pick_close_date`):
+1. a reviewer's override: Match with "keep A's / B's date" → `date_source = manual_block` /
+   `manual_pitchbook`;
+2. a PitchBook Deal Date → `pitchbook`;
+3. otherwise the **earliest** announcement date of the highest-priority source in the deal. For a
+   Block-only deal with two Block rows, that is the earlier Block date → `block_announced`.
+
+Every row's own close and announce dates stay in `deal_sources`, and `deals.date_diff_days` holds
+the spread. The amount is the first *disclosed* amount in
 `source_priority` order, so an undisclosed Block amount is backfilled from the matched PitchBook
 deal (`deals.amount_source` says which source supplied it).
 
@@ -304,8 +310,9 @@ shown on the review card.
   hard cannot-link, even through a chain of other matches. Auto-merges are also blocked from mixing
   different known round types in one deal.
 - **Merged values** come from the first source in `settings.yaml → merge.source_priority`
-  (default PitchBook, then Block). The close date prefers a real close date; if the sources disagree,
-  both stay in `deal_sources`, `deals.date_source` says which was used, and `deals.date_diff_days`
+  (default PitchBook, then Block). The close date follows the order under *Merged deal values*
+  (override, PitchBook Deal Date, earliest announce date). If the dates disagree, all of them stay
+  in `deal_sources`, `deals.date_source` says which rule was used, and `deals.date_diff_days`
   holds the gap.
 - **Companies:** one per website domain. A deal with no domain joins the domain company with the
   same normalized name if exactly one exists; otherwise deals are grouped by normalized name.
@@ -364,6 +371,13 @@ Rules of thumb:
     the next pair opens automatically. The dropdown jumps to any pair.
   - **Progress:** a bar shows how many pairs you reviewed this session and how many are left
     (with the sidebar filters applied).
+  - **Merge preview:** "If merged: close_date = X (rule: ...)" shows which date a Match will keep,
+    computed over both rows' current deals.
+  - **Date override:** "Date to keep if you press Match" lets you choose A's or B's date when you've
+    checked the source. It is saved with the decision (`review_log.date_from_row`), exported, and
+    re-applied on every rerun; an undo or a later reject drops it.
+  - **Source links:** the comparison table links to The Block deal page (`Deal Link`) and PitchBook
+    (`View Company Online`). Set per source by `link_column` in `column_map.yaml`.
 
   Each decision:
   1. appends to `review_log` (timestamp, reviewer = OS user, note, what the algorithm had said)
@@ -395,8 +409,9 @@ It holds **only** these columns:
 | `decision` | `confirmed`, `rejected`, or `reset` (undo) |
 | `decided_at` | `2026-11-30T13:26:15.463847` |
 | `note` | free text the reviewer typed |
+| `date_from_row` | on a confirm with a date override: the `source_row_id` whose date to keep (else blank) |
 
-There are no company names, amounts, dates, rounds, investors, categories, scores or reviewer
+There are no company names, amounts, deal dates, rounds, investors, categories, scores or reviewer
 names. A `source_row_id` is an opaque key: PitchBook's own Deal ID, or a hash of the Block row.
 Skips aren't exported because they don't change results.
 
@@ -462,7 +477,7 @@ or open the file in DBeaver or the DuckDB CLI.
 ## Testing and accuracy
 
 ```powershell
-python -m pytest              # 120 tests, a few seconds
+python -m pytest              # 124 tests, a few seconds
 python scripts/accuracy.py    # writes reports/accuracy_latest.md
 ```
 

@@ -229,3 +229,17 @@ def test_shared_host_domains():
     assert norm.domain("https://foo-site.webflow.io/") == "foo-site.webflow.io"
     assert norm.domain("https://web.archive.org/web/2019/https://www.bar.io/x") == "bar.io"
     assert norm.domain("https://web.archive.org/") is None
+
+
+def test_review_card_links(raw_cfg):
+    from dealrecon.queries import pair_detail
+    run_all(raw_cfg)
+    pid = q(raw_cfg, "SELECT pair_id FROM match_candidates WHERE source_row_id_b = 'pitchbook:1001-01T'").iloc[0, 0]
+    links = {s: c["link_column"] for s, c in raw_cfg.sources.items()}
+    con = duckdb.connect(str(raw_cfg.database), read_only=True)
+    try:
+        _, a, b = pair_detail(con, pid, links)
+    finally:
+        con.close()
+    assert a["source_link"] == "https://example.invalid/a"            # Block "Deal Link"
+    assert b["source_link"] == "https://pitchbook.invalid/p/1"        # PitchBook =HYPERLINK URL

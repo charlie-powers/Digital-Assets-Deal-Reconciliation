@@ -1,1 +1,6 @@
-source_row_id_a,source_row_id_b,decision,decided_at,note
+source_row_id_a,source_row_id_b,decision,decided_at,note,date_from_row
+block:h7b97a6e51c4cc6d0,block:h7b97a6e51c4cc6d0-dup2,confirmed,2026-12-07T09:48:57.200732,,
+block:h8acbd51c75159089,block:hbdb37b4afd37d873,confirmed,2026-12-07T09:50:19.115591,,
+block:hc0b50512e86e3fed,block:hf57fa6ef51b5f287,confirmed,2026-12-07T09:50:39.281775,,
+block:hc0b50512e86e3fed,block:hf57fa6ef51b5f287,reset,2026-12-07T09:53:13.753396,undo from Decisions tab,
+block:h8acbd51c75159089,block:hbdb37b4afd37d873,reset,2026-12-07T09:53:22.310765,undo from Decisions tab,

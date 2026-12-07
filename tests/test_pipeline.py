@@ -125,7 +125,8 @@ def test_decisions_file_contains_only_ids_decision_time_note(tiny_cfg):
         record_decision(con, tiny_cfg, pid, "skipped")            # skips are not exported
     text = tiny_cfg.review_decisions.read_text(encoding="utf-8")
     df = pd.read_csv(tiny_cfg.review_decisions, dtype=str)
-    assert list(df.columns) == ["source_row_id_a", "source_row_id_b", "decision", "decided_at", "note"]
+    assert list(df.columns) == ["source_row_id_a", "source_row_id_b", "decision", "decided_at", "note",
+                                "date_from_row"]
     assert df["decision"].tolist() == ["confirmed"]
     assert df["note"].tolist() == ["checked press release"]
     # No deal data leaks: no company names, amounts, round labels, websites, reviewer.
@@ -158,7 +159,76 @@ def test_pulled_decisions_merge_into_existing_db(tiny_cfg):
     run_all(tiny_cfg)
     assert pair_status(tiny_cfg, "Seed", "Seed Round")[1] == "rejected"
     # Export keeps the teammate's row (exact timestamp round-trip, no duplicate).
-    df = pd.read_csv(tiny_cfg.review_decisions, dtype=str)
+    # (the pulled file predates date_from_row: it still imports, and the export adds the column)
+    df = pd.read_csv(tiny_cfg.review_decisions, dtype=str, keep_default_na=False)
     assert df.to_dict("records") == [{"source_row_id_a": ids["a"], "source_row_id_b": ids["b"],
                                       "decision": "rejected", "decided_at": "2026-01-02T03:04:05.000001",
-                                      "note": "from teammate"}]
+                                      "note": "from teammate", "date_from_row": ""}]
+
+
+# ---- merged close_date: earliest-date rule, preview, reviewer override ------------
+
+def test_pick_close_date_rules():
+    from dealrecon.clustering import pick_close_date
+    prio = {"pitchbook": 0, "block": 1}
+    b1 = {"source": "block", "source_row_id": "block:h1", "close_date": None, "announce_date": pd.Timestamp("2024-06-04")}
+    b2 = {"source": "block", "source_row_id": "block:h2", "close_date": None, "announce_date": pd.Timestamp("2024-06-03")}
+    pb = {"source": "pitchbook", "source_row_id": "pitchbook:9", "close_date": pd.Timestamp("2024-05-30"),
+          "announce_date": None}
+    # two Block rows: the EARLIEST announce date, whatever the row order / ids
+    for rows in ([b1, b2], [b2, b1]):
+        assert pick_close_date(rows, prio)[:2] == (pd.Timestamp("2024-06-03"), "block_announced")
+    # a PitchBook close date wins
+    assert pick_close_date([b1, b2, pb], prio)[:2] == (pd.Timestamp("2024-05-30"), "pitchbook")
+    # a reviewer override wins over everything
+    assert pick_close_date([b1, b2, pb], prio, {"block:h1": pd.Timestamp("2026-01-01")})[:2] == \
+        (pd.Timestamp("2024-06-04"), "manual_block")
+
+
+def test_match_with_date_override_persists_and_exports(tiny_cfg):
+    from dealrecon.clustering import preview_merged_date
+    run_all(tiny_cfg)
+    pid, status = pair_status(tiny_cfg, "Strategic", "Corporate")      # Baz: Block 2020-02-01, PB 2020-01-10
+    assert status == "needs_review"
+    ids = q(tiny_cfg, "SELECT source_row_id_a a, source_row_id_b b FROM match_candidates WHERE pair_id = ?",
+            [pid]).iloc[0]
+    block_row = ids["a"] if ids["a"].startswith("block:") else ids["b"]
+    with connection(tiny_cfg) as con:
+        # preview before deciding: normal rule = PitchBook date; with the override = Block date
+        date, source, _ = preview_merged_date(con, tiny_cfg, ids["a"], ids["b"])
+        assert (pd.Timestamp(date), source) == (pd.Timestamp("2020-01-10"), "pitchbook")
+        assert preview_merged_date(con, tiny_cfg, ids["a"], ids["b"], block_row)[1] == "manual_block"
+        record_decision(con, tiny_cfg, pid, "confirmed", date_from_row=block_row)
+
+    def baz_deal():
+        return q(tiny_cfg, "SELECT d.* FROM deals d JOIN deal_sources s USING (deal_id) "
+                           "WHERE s.source_row_id = ?", [block_row]).iloc[0]
+    d = baz_deal()
+    assert pd.Timestamp(d["close_date"]) == pd.Timestamp("2020-02-01") and d["date_source"] == "manual_block"
+    assert d["date_diff_days"] == 22
+    # both original dates stay in deal_sources
+    src = q(tiny_cfg, "SELECT source, coalesce(close_date, announce_date) dt FROM deal_sources WHERE deal_id = ? "
+                      "ORDER BY source", [d["deal_id"]])
+    assert [pd.Timestamp(x) for x in src["dt"]] == [pd.Timestamp("2020-02-01"), pd.Timestamp("2020-01-10")]
+    # exported as an id only, and re-applied on a fresh setup
+    exported = pd.read_csv(tiny_cfg.review_decisions, dtype=str, keep_default_na=False)
+    assert exported["date_from_row"].tolist() == [block_row]
+    tiny_cfg.database.unlink()
+    run_all(tiny_cfg)
+    assert baz_deal()["date_source"] == "manual_block"
+    # undo drops the override
+    with connection(tiny_cfg) as con:
+        record_decision(con, tiny_cfg, pid, "reset")
+        record_decision(con, tiny_cfg, pid, "confirmed")
+    assert baz_deal()["date_source"] == "pitchbook"
+
+
+def test_date_override_must_be_one_of_the_pair(tiny_cfg):
+    import pytest
+    run_all(tiny_cfg)
+    pid, _ = pair_status(tiny_cfg, "Strategic", "Corporate")
+    with connection(tiny_cfg) as con, pytest.raises(ValueError):
+        record_decision(con, tiny_cfg, pid, "confirmed", date_from_row="block:not-in-pair")
+    row_a = q(tiny_cfg, "SELECT source_row_id_a FROM match_candidates WHERE pair_id = ?", [pid]).iloc[0, 0]
+    with connection(tiny_cfg) as con, pytest.raises(ValueError):
+        record_decision(con, tiny_cfg, pid, "rejected", date_from_row=row_a)

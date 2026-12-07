@@ -6,6 +6,8 @@ UI code stays about layout only.
 
 from __future__ import annotations
 
+import json
+
 from dataclasses import dataclass
 from typing import Any
 
@@ -141,15 +143,25 @@ def review_queue(con: duckdb.DuckDBPyConnection, f: DealFilters) -> pd.DataFrame
     """, params).df()
 
 
-def pair_detail(con: duckdb.DuckDBPyConnection, pair_id: str) -> tuple[dict, dict, dict] | None:
-    """(pair row, side A row, side B row) for the review card."""
+def pair_detail(con: duckdb.DuckDBPyConnection, pair_id: str,
+                link_columns: dict[str, str] | None = None) -> tuple[dict, dict, dict] | None:
+    """(pair row, side A row, side B row) for the review card.
+
+    link_columns: source -> original column holding a link to the deal (from the
+    column map's link_column); its value is added to each side as "source_link"."""
     pair = con.execute("SELECT * FROM match_candidates WHERE pair_id = ?", [pair_id]).df()
     if pair.empty:
         return None
     p = pair.iloc[0].to_dict()
     rows = con.execute("SELECT * FROM normalized_deals WHERE source_row_id IN (?, ?)",
                        [p["source_row_id_a"], p["source_row_id_b"]]).df().set_index("source_row_id")
-    side = lambda rid: {**rows.loc[rid].to_dict(), "source_row_id": rid}  # noqa: E731
+    links = {}
+    for rid, source, rec in con.execute("SELECT source_row_id, source, raw_record FROM raw_deals "
+                                        "WHERE source_row_id IN (?, ?)",
+                                        [p["source_row_id_a"], p["source_row_id_b"]]).fetchall():
+        col = (link_columns or {}).get(source)
+        links[rid] = (json.loads(rec).get(col) or None) if col and rec else None
+    side = lambda rid: {**rows.loc[rid].to_dict(), "source_row_id": rid, "source_link": links.get(rid)}  # noqa: E731
     return p, side(p["source_row_id_a"]), side(p["source_row_id_b"])
 
 

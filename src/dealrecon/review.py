@@ -23,7 +23,7 @@ from dealrecon.decisions_file import export_review_decisions
 
 DECISIONS = ("confirmed", "rejected", "skipped", "reset")
 LOG_COLUMNS = ["source_row_id_a", "source_row_id_b", "decision", "note", "reviewer",
-               "algo_status", "total_score", "decided_at"]
+               "algo_status", "total_score", "decided_at", "date_from_row"]
 
 
 def _default_reviewer() -> str:
@@ -34,8 +34,12 @@ def _default_reviewer() -> str:
 
 
 def record_decision(con: duckdb.DuckDBPyConnection, cfg: AppConfig, pair_id: str, decision: str,
-                    note: str | None = None, reviewer: str | None = None, rebuild: bool = True) -> None:
-    """Log a manual decision for one candidate pair and apply it."""
+                    note: str | None = None, reviewer: str | None = None, rebuild: bool = True,
+                    date_from_row: str | None = None) -> None:
+    """Log a manual decision for one candidate pair and apply it.
+
+    date_from_row (confirm only): source_row_id of the side whose date the merged
+    deal should keep, overriding the normal date rule."""
     if decision not in DECISIONS:
         raise ValueError(f"decision must be one of {DECISIONS}")
     pair = con.execute("""
@@ -44,6 +48,8 @@ def record_decision(con: duckdb.DuckDBPyConnection, cfg: AppConfig, pair_id: str
     """, [pair_id]).fetchone()
     if pair is None:
         raise KeyError(f"unknown pair_id {pair_id}")
+    if date_from_row is not None and (decision != "confirmed" or date_from_row not in (pair[0], pair[1])):
+        raise ValueError("date_from_row must be one of the pair's two rows, on a confirm")
 
     # reviewer / algo_status / total_score stay in the local database only;
     # they are NOT written to the committed CSV.
@@ -51,6 +57,7 @@ def record_decision(con: duckdb.DuckDBPyConnection, cfg: AppConfig, pair_id: str
         "source_row_id_a": pair[0], "source_row_id_b": pair[1], "decision": decision,
         "note": (note or "").strip() or None, "reviewer": reviewer or _default_reviewer(),
         "algo_status": pair[2], "total_score": pair[3], "decided_at": datetime.now(),
+        "date_from_row": date_from_row,
     }
     con.execute(f"INSERT INTO review_log ({', '.join(LOG_COLUMNS)}) VALUES ({', '.join('?' * len(LOG_COLUMNS))})",
                 [row[c] for c in LOG_COLUMNS])

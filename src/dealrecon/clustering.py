@@ -12,9 +12,13 @@ DEALS
   deal_id  = "D" + sha1(smallest source_row_id in the cluster)[:12]
              -> stable across reruns as long as that row is still in the cluster.
   Merged values come from the first source in settings.merge.source_priority that
-  has them. close_date prefers a real close date (PitchBook Deal Date ->
-  date_source "pitchbook"); otherwise the announcement date of the primary row
-  ("block_announced"). amount_usd is the first disclosed amount in priority order,
+  has them. close_date -- see pick_close_date():
+    1. a reviewer's date override (Match with "keep A's / B's date")
+                                         -> date_source "manual_<source>"
+    2. a real close date (PitchBook Deal Date) -> "pitchbook"
+    3. otherwise the EARLIEST announcement date of the highest-priority source in
+       the deal (e.g. two Block rows of one deal)  -> "block_announced"
+  Each row's own close / announce dates stay in deal_sources. amount_usd is the first disclosed amount in priority order,
   so an undisclosed Block amount is backfilled from a matched PitchBook row
   (amount_source records which). date_diff_days is the spread of dates across the
   deal's source rows.
@@ -137,6 +141,65 @@ def _merge_investors(values: list[Any], norm: Normalizer) -> str | None:
     return "; ".join(out) or None
 
 
+def _present(v: Any) -> bool:
+    return v is not None and not (isinstance(v, float) and v != v) and v is not pd.NaT
+
+
+def date_overrides(con: duckdb.DuckDBPyConnection) -> dict[str, Any]:
+    """source_row_id -> decided_at, for rows whose date a reviewer chose to keep.
+
+    Only the latest decision per pair counts, and only if it is a confirm with
+    date_from_row set (an undo or a later reject drops the override)."""
+    rows = con.execute("""
+        SELECT date_from_row, decided_at FROM (
+            SELECT *, row_number() OVER (PARTITION BY source_row_id_a, source_row_id_b
+                                         ORDER BY decided_at DESC, review_id DESC) AS rn
+            FROM review_log WHERE decision IN ('confirmed', 'rejected', 'reset')
+        ) WHERE rn = 1 AND decision = 'confirmed' AND date_from_row IS NOT NULL
+    """).fetchall()
+    return {rid: at for rid, at in rows}
+
+
+def pick_close_date(rows: list[dict], prio: dict[str, int],
+                    overrides: dict[str, Any] | None = None) -> tuple[Any, str, str]:
+    """(close_date, date_source, rule in words) for one deal's source rows.
+
+    Each row needs source, source_row_id, close_date, announce_date."""
+    overrides = overrides or {}
+    chosen = [r for r in rows if r["source_row_id"] in overrides]
+    if chosen:
+        r = max(chosen, key=lambda r: overrides[r["source_row_id"]])   # latest override wins
+        date = r["close_date"] if _present(r["close_date"]) else r["announce_date"]
+        return date, f"manual_{r['source']}", f"reviewer kept the {r['source']} row's date"
+    ordered = sorted(rows, key=lambda r: (prio.get(r["source"], len(prio)), r["source_row_id"]))
+    close_row = next((r for r in ordered if _present(r["close_date"])), None)
+    if close_row is not None:
+        return close_row["close_date"], close_row["source"], f"{close_row['source']} close date (Deal Date)"
+    top = ordered[0]["source"]
+    dated = [r["announce_date"] for r in ordered if r["source"] == top and _present(r["announce_date"])]
+    date = min(dated, key=pd.Timestamp) if dated else None
+    return date, f"{top}_announced", f"earliest {top} announce date"
+
+
+def preview_merged_date(con: duckdb.DuckDBPyConnection, cfg: AppConfig, row_a: str, row_b: str,
+                        date_from_row: str | None = None) -> tuple[Any, str, str]:
+    """The close_date a Match on (row_a, row_b) would give: the union of both rows'
+    current deals, with existing overrides plus the optional new one."""
+    rows = con.execute("""
+        SELECT source, source_row_id, close_date, announce_date FROM deal_sources
+        WHERE deal_id IN (SELECT deal_id FROM deal_sources WHERE source_row_id IN (?, ?))
+    """, [row_a, row_b]).df().to_dict("records")
+    if not rows:   # deals not built yet: just the two rows
+        rows = con.execute("""SELECT source, source_row_id, close_date, announce_date
+                              FROM normalized_deals WHERE source_row_id IN (?, ?)""",
+                           [row_a, row_b]).df().to_dict("records")
+    overrides = date_overrides(con)
+    if date_from_row:
+        overrides = {**overrides, date_from_row: pd.Timestamp.max}
+    prio = {s: i for i, s in enumerate(cfg.source_priority)}
+    return pick_close_date(rows, prio, overrides)
+
+
 def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> dict[str, Any]:
     """Rebuild deals, deal_sources and companies from match_candidates."""
     rows = con.execute("SELECT * FROM normalized_deals WHERE included").df()
@@ -154,8 +217,8 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
 
     # Plain-Python loop over records: a pandas groupby with per-group indexing
     # took ~30 s on the real data (17k deals); this takes well under a second.
-    def present(v: Any) -> bool:
-        return v is not None and not (isinstance(v, float) and v != v) and v is not pd.NaT
+    present = _present
+    overrides = date_overrides(con)
 
     cols = ["_root", "source", "source_row_id", "company_name", "company_name_normalized", "website_domain",
             "round_type", "round_type_normalized", "is_extension", "amount_usd", "close_date", "announce_date",
@@ -174,11 +237,7 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
         deal_id = _hash_id("D", min(r["source_row_id"] for r in g))
         primary = g[0]
         rnd_row = next((r for r in g if r["round_type_normalized"] != UNKNOWN), primary)
-        close_row = next((r for r in g if present(r["close_date"])), None)
-        if close_row is not None:
-            close_date, date_source = close_row["close_date"], close_row["source"]
-        else:
-            close_date, date_source = primary["match_date"], f"{primary['source']}_announced"
+        close_date, date_source, _rule = pick_close_date(g, prio, overrides)
         dates = [pd.Timestamp(r["match_date"]) for r in g if present(r["match_date"])]
         amounts = [float(r["amount_usd"]) for r in g if present(r["amount_usd"])]
         amount_row = next((r for r in g if present(r["amount_usd"])), None)
