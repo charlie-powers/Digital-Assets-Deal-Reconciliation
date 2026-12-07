@@ -198,3 +198,21 @@ def test_series_d_e_f_are_different_rounds(cfg, make_pair):
     b = {**FOO, "round": "Series E", "date": "2026-04-01", "amount": 1_000_000_000}
     st, row = status(cfg, make_pair, a, b)
     assert st == "rejected" and row["round_relation"] == "conflict"
+
+
+def test_within_source_exact_duplicates_auto_merge(cfg, make_pair):
+    row = {**FOO, "round": "Pre-Seed", "date": "2024-04-15", "amount": float("nan")}
+    st, r = pass_status(cfg, make_pair, "within_source", row, dict(row))
+    assert st == "auto_merged" and r["reason"].startswith("exact duplicate"), r["reason"]
+    # identical extension / unknown rounds too: nothing differs between the rows
+    for rnd in ("Series A Extension", "Unknown"):
+        assert pass_status(cfg, make_pair, "within_source", {**row, "round": rnd}, {**row, "round": rnd})[0] \
+            == "auto_merged"
+    # any single difference -> back to the normal rules (review here)
+    for change in ({"date": "2024-04-16"}, {"amount": 2_000_000}, {"round": "Seed"},
+                   {"domain": "foo-labs.io"}, {"name": "Foo Labs Two"}):
+        st, r = pass_status(cfg, make_pair, "within_source", row, {**row, **change})
+        assert st != "auto_merged" or not r["reason"].startswith("exact duplicate"), change
+    # cross-source pairs are not covered by this rule
+    st, r = pass_status(cfg, make_pair, "cross_source", row, dict(row))
+    assert not r["reason"].startswith("exact duplicate")

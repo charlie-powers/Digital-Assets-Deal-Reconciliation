@@ -95,6 +95,12 @@ round_adjacent: []
 # their base round. (Set per pass below.)
 round_wildcards: {}
 
+# Auto-merge pairs whose normalized name, website domain, round type, date and
+# amount are ALL identical (both amounts undisclosed / both websites missing count
+# as identical). Overrides the review-only rules for unknown rounds and extensions,
+# since nothing differs between the rows. (Switched on for within_source below.)
+exact_duplicate_auto_merge: false
+
 # Optional per-pass overrides of the sections above, e.g. to be stricter when
 # deduplicating within one source:
 #   within_source: {auto_merge: {max_date_gap_days: 30}}
@@ -102,6 +108,8 @@ pass_overrides:
   within_source:
     # Same-source pairs more than 90 days apart are separate deals (31-90 days -> review).
     review: {max_date_gap_days: 90}
+    # A source listing the same deal twice, field for field.
+    exact_duplicate_auto_merge: true
   cross_source:
     relaxed_auto_merge: {enabled: true}
     round_adjacent:

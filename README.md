@@ -277,6 +277,10 @@ Companies raise many rounds, so these run before any score:
   - **Strategic / Token Sale vs any stage round** (`round_wildcards`): *wildcard*. Never rejected on
     round alone and never auto-merged, so it goes to review when the other review rules pass.
     Extensions count by their base round. Strategic vs Token Sale is still a conflict.
+- **Exact duplicates within one source → auto-merged.** If the normalized name, website domain,
+  round type, date and amount are all identical (both amounts undisclosed counts as identical),
+  the pair auto-merges even for unknown or extension rounds, because nothing differs
+  (`pass_overrides.within_source.exact_duplicate_auto_merge`).
 - **Close dates more than 180 days apart → different deals.** Within one source the limit is
   90 days (`pass_overrides.within_source.review.max_date_gap_days`); 31-90 days goes to review.
 - **An extension or tranche on either side → never auto-merged.** A blank (`unknown`) round
@@ -458,7 +462,7 @@ or open the file in DBeaver or the DuckDB CLI.
 ## Testing and accuracy
 
 ```powershell
-python -m pytest              # 119 tests, a few seconds
+python -m pytest              # 120 tests, a few seconds
 python scripts/accuracy.py    # writes reports/accuracy_latest.md
 ```
 

@@ -16,6 +16,9 @@ Decision order (first match wins) -- "same company != same deal":
   3b AUTO    relaxed_auto_merge (if enabled): same domain, within its date gap and
              score, and either unknown/adjacent round with amounts agreeing, or the
              same round with an undisclosed amount
+  3c AUTO    exact_duplicate_auto_merge (if enabled): normalized name, website domain,
+             round (incl. base / extension), date and amount all identical (both
+             undisclosed counts as identical; both websites missing too)
   4. REVIEW  plausibly the same company (domain match or name similarity >=
              review.min_name_similarity) AND total >= review.min_total_score
              -> this is where extensions, tranches and blank round types land
@@ -173,6 +176,10 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
         relaxed = (p_round | p_amount) & ~auto_ok.to_numpy()
         auto_ok = auto_ok | relaxed
     auto_ok = auto_ok & ~review_only
+    exact = np.zeros(len(out), dtype=bool)
+    if mcfg.get("exact_duplicate_auto_merge"):
+        exact = _exact_duplicates(out, gap)
+        auto_ok = auto_ok | exact
     review_gap = review.get("max_date_gap_days")
     review_far = (gap > float(review_gap)).to_numpy() if review_gap is not None else np.zeros(len(out), bool)
     review_ok = plausible & (out["total_score"] >= float(review["min_total_score"])) & ~review_far
@@ -182,8 +189,22 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     out["algo_status"] = status
     out["status"] = status
     out["reason"] = _reasons(out, status, rel, too_far, dom_conflict.to_numpy(), same_company.to_numpy(),
-                             plausible.to_numpy(), mcfg, relaxed, review_far, adj_fail)
+                             plausible.to_numpy(), mcfg, relaxed, review_far, adj_fail, exact)
     return out
+
+
+def _exact_duplicates(out: pd.DataFrame, gap: pd.Series) -> np.ndarray:
+    """Pairs whose matching fields are all identical (missing == missing, name required)."""
+    def same(col: str) -> np.ndarray:
+        a, b = out[f"{col}_a"], out[f"{col}_b"]
+        return ((a == b) | (a.isna() & b.isna())).to_numpy(dtype=bool)
+    name_ok = (out["company_name_normalized_a"].notna()
+               & (out["company_name_normalized_a"] == out["company_name_normalized_b"])).to_numpy(dtype=bool)
+    amt_a, amt_b = out["amount_usd_a"].astype(float), out["amount_usd_b"].astype(float)
+    amount_ok = ((amt_a == amt_b) | (amt_a.isna() & amt_b.isna())).to_numpy(dtype=bool)
+    date_ok = (gap == 0).fillna(False).to_numpy(dtype=bool)
+    return (name_ok & same("website_domain") & same("round_type_normalized") & same("round_base")
+            & same("is_extension") & date_ok & amount_ok)
 
 
 def _round_exceptions(out: pd.DataFrame, rel: np.ndarray, gap: pd.Series,
@@ -239,7 +260,8 @@ def _round_exceptions(out: pd.DataFrame, rel: np.ndarray, gap: pd.Series,
 def _reasons(out: pd.DataFrame, status: np.ndarray, rel: np.ndarray, too_far: np.ndarray,
              dom_conflict: np.ndarray, same_company: np.ndarray, plausible: np.ndarray,
              mcfg: dict[str, Any], relaxed: np.ndarray | None = None,
-             review_far: np.ndarray | None = None, adj_fail: np.ndarray | None = None) -> list[str]:
+             review_far: np.ndarray | None = None, adj_fail: np.ndarray | None = None,
+             exact: np.ndarray | None = None) -> list[str]:
     """Human-readable explanation for each pair's routing (shown in the review queue)."""
     auto = mcfg["auto_merge"]
     max_gap = mcfg["hard_rules"]["max_date_gap_days"]
@@ -258,6 +280,9 @@ def _reasons(out: pd.DataFrame, status: np.ndarray, rel: np.ndarray, too_far: np
             continue
         if too_far[i]:
             reasons.append(f"dates {row.date_gap_days} days apart (> {max_gap})")
+            continue
+        if st == "auto_merged" and exact is not None and exact[i]:
+            reasons.append("exact duplicate: name, website, round, date and amount identical")
             continue
         if st == "auto_merged" and relaxed is not None and relaxed[i]:
             what = ("amount undisclosed" if pd.isna(row.amount_diff_pct)
