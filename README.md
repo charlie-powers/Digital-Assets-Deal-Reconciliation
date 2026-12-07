@@ -59,8 +59,12 @@ from a known-good environment, for reproducing it exactly: `pip install -r requi
 streamlit run app/Home.py
 ```
 
-Open **Reconciliation** in the sidebar and click **Run ingest + matching**. On the bundled sample
-data a run takes a couple of seconds.
+Open **Reconciliation** in the sidebar and click **Run ingest + matching**. The default
+`data_source` is **`raw`**: the real exports in `data/raw/` (git-ignored, so a fresh clone needs
+them copied in first). A run on the real data takes about 25 seconds. To use the synthetic sample
+instead, run `python scripts/run_pipeline.py --data-source sample`, or set
+`DEALRECON_DATA_SOURCE=sample` before starting the app. Tests and `scripts/accuracy.py` always use
+the sample.
 
 Command-line equivalents (close the app first; only one process can write to the DuckDB file):
 
@@ -76,7 +80,8 @@ python scripts/generate_sample_data.py # regenerate the synthetic sample (determ
 
 ## Real data checklist
 
-The repo ships with **synthetic** sample exports in `data/sample/`. When the real exports arrive:
+The app reads the real exports by default (`data_source: raw`). The repo also ships
+**synthetic** sample exports in `data/sample/`. When a new real export arrives:
 
 1. **Drop the files in `data/raw/`.** CSV or XLSX. Name them so they match the globs in
    `config/column_map.yaml`: `companies-and-deals*` for The Block (its export's default name,
@@ -99,8 +104,7 @@ The repo ships with **synthetic** sample exports in `data/sample/`. When the rea
    for amounts, dates and websites, the median amount (to sanity-check the multiplier), and any
    raw round labels that fall through to "other". For those, add a rule to
    `config/normalization.yaml` → `round_type.rules`. Repeat until it says `all files OK`.
-4. **Switch `data_source` to `raw`** in `config/settings.yaml`
-   (or set the environment variable `DEALRECON_DATA_SOURCE=raw` for a one-off).
+4. **`data_source` is already `raw`** in `config/settings.yaml` (the default).
 5. **Run matching:** click *Run ingest + matching* in the app (or `python scripts/run_pipeline.py`).
    Check the blocking numbers in *Last run details*, then work through the review queue.
 

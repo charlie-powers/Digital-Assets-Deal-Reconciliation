@@ -7,9 +7,12 @@
 # =============================================================================
 
 # Which input folder to ingest:
-#   sample -> data/sample/  (committed synthetic data, for development and tests)
-#   raw    -> data/raw/     (real Block / PitchBook exports; git-ignored)
-data_source: sample
+#   raw    -> data/raw/     (real Block / PitchBook exports; git-ignored)  <- default
+#   sample -> data/sample/  (committed synthetic data, for development)
+# Tests and scripts/accuracy.py always use the sample, whatever this says.
+# One-off sample run: python scripts/run_pipeline.py --data-source sample
+# (or set DEALRECON_DATA_SOURCE=sample before starting the app).
+data_source: raw
 
 # Column map used for each data_source (files in config/).
 column_map_files:
