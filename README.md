@@ -254,7 +254,7 @@ blocking produced against the all-vs-all count (sample data: about 4,100 against
 |---|---|
 | domain | 1 same root domain, 0 both present and different, *left out* if missing on a side |
 | name | rapidfuzz `token_set_ratio` of normalized names ÷ 100 |
-| round | same 1.0 · adjacent (pre-seed ~ seed, cross-source) 0.7 · extension-compatible 0.6 · blank on a side 0.5 · conflict 0 |
+| round | same 1.0 · adjacent (cross-source) 0.7 · extension-compatible 0.6 · blank on a side or wildcard 0.5 · conflict 0 |
 | date | 1 − gap_days ÷ 180 |
 | amount | smaller ÷ larger (*left out* if either amount is undisclosed) |
 | investors | Jaccard overlap of normalized investors: the full investor list where a source has one (Block, PitchBook), else lead investors (*left out* if missing) |
@@ -264,9 +264,15 @@ blocking produced against the all-vs-all count (sample data: about 4,100 against
 ### 4. Hard rules: same company ≠ same deal
 Companies raise many rounds, so these run before any score:
 - **Different normalized round types (seed vs series A) → never the same deal.** Extensions compare
-  on their base round, so A-1 vs seed is a conflict but A-1 vs series A is not. Exception:
-  labels listed together in `round_adjacent` (cross-source: The Block "Pre-Seed" vs PitchBook
-  "Seed Round") are *adjacent*, not a conflict.
+  on their base round, so A-1 vs seed is a conflict but A-1 vs series A is not. Cross-source
+  exceptions (`pass_overrides.cross_source` in `matching.yaml`):
+  - **Pre-Seed ~ Seed** (`round_adjacent`): *adjacent*. Reviewed, or relaxed-auto-merged.
+  - **Seed ~ Series A** (`round_adjacent`, `review_only`): adjacent **only if ≤ 30 days apart and
+    both amounts are disclosed and within 15%**, then sent to review (never auto-merged).
+    Otherwise it stays a round conflict and is rejected.
+  - **Strategic / Token Sale vs any stage round** (`round_wildcards`): *wildcard*. Never rejected on
+    round alone and never auto-merged, so it goes to review when the other review rules pass.
+    Extensions count by their base round. Strategic vs Token Sale is still a conflict.
 - **Close dates more than 180 days apart → different deals.** Within one source the limit is
   90 days (`pass_overrides.within_source.review.max_date_gap_days`); 31-90 days goes to review.
 - **An extension or tranche on either side → never auto-merged.** A blank (`unknown`) round
@@ -329,7 +335,11 @@ Rules of thumb:
   `pass_overrides.cross_source`): to turn it off, set `enabled: false` there. To make it stricter,
   lower `max_date_gap_days` or `max_amount_diff_pct`, or set `allow_undisclosed_amount: false`.
 - **Adjacent rounds:** `pass_overrides.cross_source.round_adjacent` lists label groups that the
-  two sources use for the same round. The clustering round guard treats them as one round.
+  two sources use for the same round. A plain list (`[pre-seed, seed]`) may auto-merge, and the
+  clustering round guard treats it as one round. A mapping with `review_only: true` and
+  `max_date_gap_days` / `max_amount_diff_pct` only ever goes to review.
+- **Wildcard rounds:** `pass_overrides.cross_source.round_wildcards` (`labels`, `compatible_with`).
+  Remove a label to make it a normal round type again.
 - Within one source, an extension and its base round (Series A and A-1) are usually separate
   deals, yet the rules send them to review as required. If they swamp the queue on real data,
   consider an override that rejects extension-vs-base pairs within the same source.
@@ -339,11 +349,19 @@ Rules of thumb:
 ## Manual review and reruns
 
 - **Review queue** (page 1): a side-by-side card of the two rows with differing fields highlighted,
-  the score breakdown, and **Confirm Match / Not a Match / Skip** with an optional note. Each click:
+  the score breakdown, and **Match [Y] / Not a match [N] / Skip [S]** with an optional note.
+  - **Keyboard:** press **Y**, **N** or **S** anywhere on the page. Keys are ignored while a text box
+    has focus, so you can type a note; click the page background to use the keys again.
+  - **Order and auto-advance:** the queue is sorted by score, highest first. After each decision
+    the next pair opens automatically. The dropdown jumps to any pair.
+  - **Progress:** a bar shows how many pairs you reviewed this session and how many are left
+    (with the sidebar filters applied).
+
+  Each decision:
   1. appends to `review_log` (timestamp, reviewer = OS user, note, what the algorithm had said)
   2. rewrites the committed export `data/review_decisions.csv` (see [Handoff](#handoff-review-decisions-travel-with-the-repo))
   3. updates the pair's status in `match_candidates`
-  4. **rebuilds deals and companies immediately**
+  4. **rebuilds deals and companies immediately** (about 1.5 s on the real data; skips don't rebuild)
 - **Reruns never lose decisions.** Decisions are keyed by the two `source_row_id`s, not by
   `deal_id`, and the latest confirm/reject for a pair overrides the algorithm on every rerun. A
   decision for a pair that blocking no longer produces (after a config change) is still applied.
@@ -436,7 +454,7 @@ or open the file in DBeaver or the DuckDB CLI.
 ## Testing and accuracy
 
 ```powershell
-python -m pytest              # 117 tests, a few seconds
+python -m pytest              # 119 tests, a few seconds
 python scripts/accuracy.py    # writes reports/accuracy_latest.md
 ```
 

@@ -62,6 +62,25 @@ def round_relation(norm_a: pd.Series, norm_b: pd.Series, base_a: pd.Series, base
     )
 
 
+def adjacent_groups(mcfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """matching.yaml round_adjacent -> [{labels, review_only, max_date_gap_days, max_amount_diff_pct}].
+
+    An entry is either a plain list of labels (adjacent; may relaxed-auto-merge) or a
+    mapping {labels: [...], review_only: true, max_date_gap_days: N, max_amount_diff_pct: M}
+    (adjacent only within those limits, otherwise still a round conflict; never auto-merged).
+    """
+    out = []
+    for g in mcfg.get("round_adjacent") or []:
+        if isinstance(g, dict):
+            out.append({"labels": set(g["labels"]), "review_only": bool(g.get("review_only", False)),
+                        "max_date_gap_days": g.get("max_date_gap_days"),
+                        "max_amount_diff_pct": g.get("max_amount_diff_pct")})
+        else:
+            out.append({"labels": set(g), "review_only": False,
+                        "max_date_gap_days": None, "max_amount_diff_pct": None})
+    return out
+
+
 def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     """Add feature scores, total_score, status/algo_status and reason to `pairs`."""
     out = pairs.copy()
@@ -96,14 +115,6 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     rel = round_relation(out["round_type_normalized_a"], out["round_type_normalized_b"],
                          out["round_base_a"], out["round_base_b"],
                          out["is_extension_a"], out["is_extension_b"])
-    adjacent = [set(g) for g in (mcfg.get("round_adjacent") or [])]
-    if adjacent:
-        na, nb = out["round_type_normalized_a"].to_numpy(), out["round_type_normalized_b"].to_numpy()
-        no_ext = ~(out["is_extension_a"].astype(bool) | out["is_extension_b"].astype(bool)).to_numpy()
-        is_adj = np.array([x != y and any({x, y} <= g for g in adjacent) for x, y in zip(na, nb)], dtype=bool)
-        rel = np.where((rel == "conflict") & no_ext & is_adj, "adjacent", rel)
-    out["round_relation"] = rel
-    out["score_round"] = pd.Series(rel, index=out.index).map(lambda r: rs.get(r, 0.5)).astype(float)
 
     # --- date gap
     gap = (pd.to_datetime(out["match_date_a"]) - pd.to_datetime(out["match_date_b"])).dt.days.abs()
@@ -115,6 +126,11 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     ratio = np.minimum(amt_a, amt_b) / np.maximum(amt_a, amt_b)
     out["score_amount"] = ratio
     out["amount_diff_pct"] = (1.0 - ratio) * 100.0
+
+    # --- round exceptions to the "different rounds" hard rule (per pass, matching.yaml)
+    rel, review_only, adj_fail = _round_exceptions(out, rel, gap, mcfg)
+    out["round_relation"] = rel
+    out["score_round"] = pd.Series(rel, index=out.index).map(lambda r: rs.get(r, 0.5)).astype(float)
 
     # --- investor overlap (full investor list where a source has one, else lead investors)
     out["score_investors"] = [
@@ -139,7 +155,8 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     is_conflict = rel == "conflict"
     too_far = (gap > max_gap).to_numpy()
     amount_missing = out["amount_diff_pct"].isna()
-    amount_ok = (out["amount_diff_pct"] <= float(auto["max_amount_diff_pct"])) |         (amount_missing & (not bool(auto.get("require_amount", True))))
+    amount_ok = ((out["amount_diff_pct"] <= float(auto["max_amount_diff_pct"]))
+                 | (amount_missing & (not bool(auto.get("require_amount", True)))))
     auto_ok = (same_company & (rel == "same") & ~dom_conflict
                & (gap <= float(auto["max_date_gap_days"]))
                & amount_ok
@@ -149,12 +166,13 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     if ra.get("enabled"):
         base = (dom_eq & (gap <= float(ra["max_date_gap_days"]))
                 & (out["total_score"] >= float(ra["min_total_score"]))).to_numpy()
-        loose_round = np.isin(rel, ["unknown", "adjacent"])
+        loose_round = np.isin(rel, ["unknown", "adjacent"]) & ~review_only
         amounts_agree = (out["amount_diff_pct"] <= float(ra["max_amount_diff_pct"])).to_numpy()
         p_round = base & loose_round & amounts_agree
         p_amount = base & (rel == "same") & amount_missing.to_numpy() & bool(ra.get("allow_undisclosed_amount"))
         relaxed = (p_round | p_amount) & ~auto_ok.to_numpy()
         auto_ok = auto_ok | relaxed
+    auto_ok = auto_ok & ~review_only
     review_gap = review.get("max_date_gap_days")
     review_far = (gap > float(review_gap)).to_numpy() if review_gap is not None else np.zeros(len(out), bool)
     review_ok = plausible & (out["total_score"] >= float(review["min_total_score"])) & ~review_far
@@ -164,14 +182,64 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     out["algo_status"] = status
     out["status"] = status
     out["reason"] = _reasons(out, status, rel, too_far, dom_conflict.to_numpy(), same_company.to_numpy(),
-                             plausible.to_numpy(), mcfg, relaxed, review_far)
+                             plausible.to_numpy(), mcfg, relaxed, review_far, adj_fail)
     return out
+
+
+def _round_exceptions(out: pd.DataFrame, rel: np.ndarray, gap: pd.Series,
+                      mcfg: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Turn some round conflicts into 'adjacent' or 'wildcard' relations.
+
+    Returns (relation, review_only mask, adjacent-but-outside-limits mask).
+      round_adjacent   label groups the sources use for the same round (see adjacent_groups)
+      round_wildcards  {labels, compatible_with}: e.g. Strategic / Token Sale vs any stage
+                       round -> 'wildcard': reviewable, never auto-merged, never rejected on
+                       round alone
+    """
+    n = len(out)
+    review_only = np.zeros(n, dtype=bool)
+    adj_fail = np.zeros(n, dtype=bool)
+    groups = adjacent_groups(mcfg)
+    wild = mcfg.get("round_wildcards") or {}
+    if not groups and not wild:
+        return rel, review_only, adj_fail
+    ext_a, ext_b = out["is_extension_a"].astype(bool).to_numpy(), out["is_extension_b"].astype(bool).to_numpy()
+    na, nb = out["round_type_normalized_a"].to_numpy(), out["round_type_normalized_b"].to_numpy()
+    no_ext = ~(ext_a | ext_b)
+    gap_v = gap.to_numpy(dtype=float, na_value=np.nan)
+    amt_v = out["amount_diff_pct"].to_numpy(dtype=float)
+    rel = rel.copy()
+    for g in groups:
+        in_group = np.array([x != y and x in g["labels"] and y in g["labels"] for x, y in zip(na, nb)], dtype=bool)
+        mask = (rel == "conflict") & no_ext & in_group
+        if not mask.any():
+            continue
+        ok = mask.copy()
+        if g["max_date_gap_days"] is not None:
+            ok &= gap_v <= float(g["max_date_gap_days"])
+        if g["max_amount_diff_pct"] is not None:
+            ok &= amt_v <= float(g["max_amount_diff_pct"])     # NaN (undisclosed) fails
+        rel[ok] = "adjacent"
+        if g["review_only"]:
+            review_only |= ok
+        adj_fail |= mask & ~ok
+    if wild:
+        wl, stages = set(wild.get("labels") or []), set(wild.get("compatible_with") or [])
+        eff_a = np.where(ext_a, out["round_base_a"].to_numpy(), na)   # extensions compare on their base
+        eff_b = np.where(ext_b, out["round_base_b"].to_numpy(), nb)
+        is_w = np.array([(x in wl and y in stages) or (y in wl and x in stages) for x, y in zip(eff_a, eff_b)],
+                        dtype=bool)
+        mask = (rel == "conflict") & is_w
+        rel[mask] = "wildcard"
+        review_only |= mask
+        adj_fail &= ~mask
+    return rel, review_only, adj_fail
 
 
 def _reasons(out: pd.DataFrame, status: np.ndarray, rel: np.ndarray, too_far: np.ndarray,
              dom_conflict: np.ndarray, same_company: np.ndarray, plausible: np.ndarray,
              mcfg: dict[str, Any], relaxed: np.ndarray | None = None,
-             review_far: np.ndarray | None = None) -> list[str]:
+             review_far: np.ndarray | None = None, adj_fail: np.ndarray | None = None) -> list[str]:
     """Human-readable explanation for each pair's routing (shown in the review queue)."""
     auto = mcfg["auto_merge"]
     max_gap = mcfg["hard_rules"]["max_date_gap_days"]
@@ -181,7 +249,12 @@ def _reasons(out: pd.DataFrame, status: np.ndarray, rel: np.ndarray, too_far: np
         if rel[i] == "conflict":
             a = row.round_base_a if row.is_extension_a else row.round_type_normalized_a
             b = row.round_base_b if row.is_extension_b else row.round_type_normalized_b
-            reasons.append(f"different rounds ({a} vs {b}) - never the same deal")
+            if adj_fail is not None and adj_fail[i]:
+                g = next(g for g in adjacent_groups(mcfg) if {a, b} <= g["labels"])
+                reasons.append(f"different rounds ({a} vs {b}) - adjacent rounds are reviewed only within "
+                               f"{g['max_date_gap_days']} days and {g['max_amount_diff_pct']}% amount difference")
+            else:
+                reasons.append(f"different rounds ({a} vs {b}) - never the same deal")
             continue
         if too_far[i]:
             reasons.append(f"dates {row.date_gap_days} days apart (> {max_gap})")
@@ -205,6 +278,9 @@ def _reasons(out: pd.DataFrame, status: np.ndarray, rel: np.ndarray, too_far: np
             why.append("round type blank on one side")
         if rel[i] == "adjacent":
             why.append(f"adjacent round types ({row.round_type_normalized_a} vs {row.round_type_normalized_b})")
+        if rel[i] == "wildcard":
+            why.append(f"{row.round_type_normalized_a} vs {row.round_type_normalized_b}: "
+                       "strategic / token sale can be any stage - review only")
         if dom_conflict[i]:
             why.append("websites differ")
         if not same_company[i]:

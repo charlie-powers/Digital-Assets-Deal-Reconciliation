@@ -16,9 +16,10 @@ import math
 import _bootstrap  # noqa: F401
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 from dealrecon.config import load_config
-from dealrecon.db import connect
+from dealrecon.db import connect, connection
 from dealrecon.pipeline import run_all
 from dealrecon.queries import (DealFilters, date_discrepancies, deals_table, filter_options, has_data,
                                ingest_log, pair_detail, recent_decisions, review_queue, summary_stats)
@@ -126,6 +127,52 @@ def render_card(p: dict, a: dict, b: dict) -> None:
             "Score": st.column_config.ProgressColumn("Score", min_value=0.0, max_value=1.0, format="%.2f")})
 
 
+# --------------------------------------------------------------------------- review helpers
+# Buttons carry their shortcut in the label; the key handler below clicks the button
+# whose label ends with "[Y]" / "[N]" / "[S]".
+BTN_MATCH, BTN_NO, BTN_SKIP = "Match  [Y]", "Not a match  [N]", "Skip  [S]"
+
+KEYBOARD_JS = """
+<script>
+(function () {
+  const P = window.parent, doc = P.document;
+  if (P.__dealreconKeys) doc.removeEventListener("keydown", P.__dealreconKeys, true);
+  let busyUntil = 0;
+  P.__dealreconKeys = function (e) {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target, tag = (t && t.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (t && t.isContentEditable)) return;
+    const tagKey = {y: "[Y]", n: "[N]", s: "[S]"}[e.key.toLowerCase()];
+    if (!tagKey || Date.now() < busyUntil) return;
+    const btn = Array.from(doc.querySelectorAll("button")).find(
+      b => b.innerText.trim().endsWith(tagKey) && b.offsetParent !== null && !b.disabled);
+    if (!btn) return;
+    e.preventDefault();
+    busyUntil = Date.now() + 800;   // ignore key bounce while the page reruns
+    btn.click();
+  };
+  doc.addEventListener("keydown", P.__dealreconKeys, true);
+})();
+</script>
+"""
+
+
+def decide(pid: str, decision: str, next_pid: str | None) -> None:
+    """Button callback: record the decision, then advance to the next pair.
+
+    Runs before the page re-renders, so it opens its own connection."""
+    note = st.session_state.get(f"note_{pid}")
+    with connection(cfg) as c:
+        record_decision(c, cfg, pid, decision, note, rebuild=decision != "skipped")
+    if decision == "skipped":
+        st.session_state.setdefault("skipped", set()).add(pid)
+    st.session_state["reviewed_session"] = st.session_state.get("reviewed_session", 0) + 1
+    st.session_state["review_pick"] = next_pid
+    st.session_state["last_decision"] = {"confirmed": "Confirmed: deals updated",
+                                         "rejected": "Marked as not a match",
+                                         "skipped": "Skipped"}[decision]
+
+
 # --------------------------------------------------------------------------- 1. run
 c_run, c_help = st.columns([1, 3])
 run_clicked = c_run.button("Run ingest + matching", type="primary", use_container_width=True)
@@ -203,39 +250,47 @@ try:
          "Date discrepancies", "Decisions"])
 
     with t_review:
-        queue = review_queue(con, f)
+        queue = review_queue(con, f)              # highest score first
         skipped: set = st.session_state.setdefault("skipped", set())
         pending = queue[~queue["pair_id"].isin(skipped)]
-        st.caption(f"{len(pending):,} pairs waiting (filtered from {s['needs_review']:,}); "
-                   f"{len(skipped)} skipped this session.")
+        done = st.session_state.get("reviewed_session", 0)
+        if msg := st.session_state.pop("last_decision", None):
+            st.toast(msg)
+
+        # Progress: decisions made this session vs what is left (current filters).
+        total = done + len(pending)
+        st.progress(done / total if total else 1.0,
+                    text=f"**{done:,} reviewed this session** · {len(pending):,} left "
+                         f"(of {s['needs_review']:,} in the queue) · {len(skipped)} skipped")
         if pending.empty:
             st.success("Nothing left to review with the current filters.")
             if skipped and st.button("Show skipped pairs again"):
                 st.session_state["skipped"] = set()
                 st.rerun()
         else:
+            ids = pending["pair_id"].tolist()
             labels = {r.pair_id: f"{r.company_a} ({r.source_a}, {r.round_a or 'no round'})  vs  "
                                  f"{r.company_b} ({r.source_b}, {r.round_b or 'no round'})  ·  score {r.total_score:.2f}"
                       for r in pending.itertuples(index=False)}
-            # The key changes as the queue shrinks, so a decided pair is never left selected.
-            pid = st.selectbox("Pair", list(labels), format_func=labels.get, key=f"pair_{len(pending)}")
+            if st.session_state.get("review_pick") not in labels:
+                st.session_state["review_pick"] = ids[0]   # start (or restart) at the highest score
+            pid = st.selectbox("Pair (sorted by score, highest first)", ids, format_func=labels.get,
+                               key="review_pick")
+            pos = ids.index(pid)
+            # After a decision, move to the pair that followed this one.
+            next_pid = ids[pos + 1] if pos + 1 < len(ids) else (ids[pos - 1] if pos > 0 else None)
+            st.caption(f"Pair {pos + 1:,} of {len(ids):,} · keys: **Y** match · **N** not a match · **S** skip "
+                       "(click the page background first if a text box has focus)")
             detail = pair_detail(con, pid)
             if detail:
                 render_card(*detail)
-                note = st.text_input("Note (optional)", key=f"note_{pid}")
+                st.text_input("Note (optional)", key=f"note_{pid}")
                 b1, b2, b3, _ = st.columns([1, 1, 1, 3])
-                if b1.button("Confirm Match", type="primary", use_container_width=True):
-                    record_decision(con, cfg, pid, "confirmed", note)
-                    st.toast("Confirmed: deals updated")
-                    st.rerun()
-                if b2.button("Not a Match", use_container_width=True):
-                    record_decision(con, cfg, pid, "rejected", note)
-                    st.toast("Marked as not a match")
-                    st.rerun()
-                if b3.button("Skip", use_container_width=True):
-                    record_decision(con, cfg, pid, "skipped", note, rebuild=False)
-                    skipped.add(pid)
-                    st.rerun()
+                b1.button(BTN_MATCH, type="primary", use_container_width=True,
+                          on_click=decide, args=(pid, "confirmed", next_pid))
+                b2.button(BTN_NO, use_container_width=True, on_click=decide, args=(pid, "rejected", next_pid))
+                b3.button(BTN_SKIP, use_container_width=True, on_click=decide, args=(pid, "skipped", next_pid))
+                components.html(KEYBOARD_JS, height=0)
             with st.expander("Whole queue"):
                 st.dataframe(pending, hide_index=True, use_container_width=True)
 

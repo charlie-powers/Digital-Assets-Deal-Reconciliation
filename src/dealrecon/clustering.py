@@ -96,7 +96,11 @@ def cluster_rows(rows: pd.DataFrame, pairs: pd.DataFrame,
 
     Labels in one round_adjacent group (pre-seed ~ seed) count as the same round
     for the transitive-chain guard."""
-    canon = {label: group[-1] for group in (round_adjacent or []) for label in group}
+    canon = {}
+    for group in round_adjacent or []:   # only groups that may auto-merge (review-only ones never do)
+        if isinstance(group, dict):
+            continue
+        canon.update({label: group[-1] for label in group})
     known_round = {
         r.source_row_id: (None if r.is_extension or r.round_type_normalized == UNKNOWN
                           else canon.get(r.round_type_normalized, r.round_type_normalized))
@@ -148,29 +152,42 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
     rows["_prio"] = rows["source"].map(prio).fillna(len(prio))
     rows = rows.sort_values(["_root", "_prio", "source_row_id"])
 
+    # Plain-Python loop over records: a pandas groupby with per-group indexing
+    # took ~30 s on the real data (17k deals); this takes well under a second.
+    def present(v: Any) -> bool:
+        return v is not None and not (isinstance(v, float) and v != v) and v is not pd.NaT
+
+    cols = ["_root", "source", "source_row_id", "company_name", "company_name_normalized", "website_domain",
+            "round_type", "round_type_normalized", "is_extension", "amount_usd", "close_date", "announce_date",
+            "match_date", "lead_investors", "investors", "source_category"]
+    records = rows[cols].to_dict("records")
     deal_records, source_records = [], []
-    for root, g in rows.groupby("_root", sort=False):
-        deal_id = _hash_id("D", g["source_row_id"].min())
-        primary = g.iloc[0]
+    i, n = 0, len(records)
+    while i < n:
+        root = records[i]["_root"]
+        j = i
+        while j < n and records[j]["_root"] == root:
+            j += 1
+        g = records[i:j]
+        i = j
 
-        known = g[g["round_type_normalized"] != UNKNOWN]
-        rnd_row = known.iloc[0] if len(known) else primary
-
-        with_close = g[g["close_date"].notna()]
-        if len(with_close):
-            close_date, date_source = with_close.iloc[0]["close_date"], with_close.iloc[0]["source"]
+        deal_id = _hash_id("D", min(r["source_row_id"] for r in g))
+        primary = g[0]
+        rnd_row = next((r for r in g if r["round_type_normalized"] != UNKNOWN), primary)
+        close_row = next((r for r in g if present(r["close_date"])), None)
+        if close_row is not None:
+            close_date, date_source = close_row["close_date"], close_row["source"]
         else:
             close_date, date_source = primary["match_date"], f"{primary['source']}_announced"
-
-        dates = pd.to_datetime(g["match_date"])
-        amounts = g["amount_usd"].astype(float).dropna()
-        with_amount = g[g["amount_usd"].notna()]
-        amount_row = with_amount.iloc[0] if len(with_amount) else None
+        dates = [pd.Timestamp(r["match_date"]) for r in g if present(r["match_date"])]
+        amounts = [float(r["amount_usd"]) for r in g if present(r["amount_usd"])]
+        amount_row = next((r for r in g if present(r["amount_usd"])), None)
+        domains = Counter(r["website_domain"] for r in g if present(r["website_domain"]))
         deal_records.append({
             "deal_id": deal_id,
             "tmp_root": root,
-            "tmp_names": set(g["company_name_normalized"].dropna()),
-            "tmp_domain": (Counter(g["website_domain"].dropna()).most_common(1) or [(None, 0)])[0][0],
+            "tmp_names": {r["company_name_normalized"] for r in g if present(r["company_name_normalized"])},
+            "tmp_domain": (domains.most_common(1) or [(None, 0)])[0][0],
             "company_name": primary["company_name"],
             "round_type": rnd_row["round_type_normalized"],
             "is_extension": bool(rnd_row["is_extension"]),
@@ -179,23 +196,23 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
             "amount_source": amount_row["source"] if amount_row is not None else None,
             "close_date": close_date,
             "date_source": date_source,
-            "date_diff_days": int((dates.max() - dates.min()).days),
-            "amount_diff_pct": (float((amounts.max() - amounts.min()) / amounts.max() * 100)
-                                if len(amounts) and amounts.max() else None),
-            "lead_investors": _merge_investors(g["lead_investors"].tolist(), norm),
-            "investors": _merge_investors(g["investors"].tolist(), norm),
-            "source_coverage": "+".join(sorted(g["source"].unique())),
+            "date_diff_days": int((max(dates) - min(dates)).days) if dates else 0,
+            "amount_diff_pct": ((max(amounts) - min(amounts)) / max(amounts) * 100
+                                if amounts and max(amounts) else None),
+            "lead_investors": _merge_investors([r["lead_investors"] for r in g], norm),
+            "investors": _merge_investors([r["investors"] for r in g], norm),
+            "source_coverage": "+".join(sorted({r["source"] for r in g})),
             "n_source_rows": len(g),
         })
-        for j, r in enumerate(g.itertuples(index=False)):
+        for k, r in enumerate(g):
             source_records.append({
-                "deal_id": deal_id, "source": r.source, "source_row_id": r.source_row_id,
-                "company_name": r.company_name, "round_type": r.round_type,
-                "round_type_normalized": r.round_type_normalized, "amount_usd": r.amount_usd,
-                "close_date": r.close_date, "announce_date": r.announce_date,
-                "lead_investors": r.lead_investors, "investors": r.investors,
-                "source_category": r.source_category,
-                "is_primary": j == 0,
+                "deal_id": deal_id, "source": r["source"], "source_row_id": r["source_row_id"],
+                "company_name": r["company_name"], "round_type": r["round_type"],
+                "round_type_normalized": r["round_type_normalized"], "amount_usd": r["amount_usd"],
+                "close_date": r["close_date"], "announce_date": r["announce_date"],
+                "lead_investors": r["lead_investors"], "investors": r["investors"],
+                "source_category": r["source_category"],
+                "is_primary": k == 0,
             })
 
     deals = pd.DataFrame(deal_records)

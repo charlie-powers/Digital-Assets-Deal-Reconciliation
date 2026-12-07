@@ -31,6 +31,7 @@ round_scores:
   extension: 0.6    # one/both an extension with a compatible base round
   unknown: 0.5      # one/both blank or generic
   adjacent: 0.7     # labels listed together in round_adjacent (pre-seed ~ seed)
+  wildcard: 0.5     # round_wildcards (strategic / token sale) vs a stage round
   conflict: 0.0     # different known rounds (also a hard reject, see below)
 
 # HARD RULES (applied before any score): same company != same deal.
@@ -80,9 +81,19 @@ relaxed_auto_merge:
   allow_undisclosed_amount: true
 
 # Round labels that different sources use for the same deal. A pair with
-# different labels from one group is "adjacent" instead of a round conflict:
-# reviewed, or relaxed-auto-merged. (Set per pass below.)
+# different labels from one group is "adjacent" instead of a round conflict.
+#   - [a, b]                plain list: reviewed, or relaxed-auto-merged
+#   - {labels: [a, b], review_only: true, max_date_gap_days: N, max_amount_diff_pct: M}
+#                           adjacent only within those limits (else still a conflict ->
+#                           rejected), and never auto-merged
+# (Set per pass below.)
 round_adjacent: []
+
+# Labels that say nothing about the stage ("Strategic", "Token Sale"): a pair of one
+# of these vs any round in compatible_with is never rejected on round alone and
+# never auto-merged -> review (if the other review rules pass). Extensions count by
+# their base round. (Set per pass below.)
+round_wildcards: {}
 
 # Optional per-pass overrides of the sections above, e.g. to be stricter when
 # deduplicating within one source:
@@ -93,5 +104,11 @@ pass_overrides:
     review: {max_date_gap_days: 90}
   cross_source:
     relaxed_auto_merge: {enabled: true}
-    # The Block often calls a round "Pre-Seed" that PitchBook calls "Seed Round".
-    round_adjacent: [[pre-seed, seed]]
+    round_adjacent:
+      # The Block often calls a round "Pre-Seed" that PitchBook calls "Seed Round".
+      - [pre-seed, seed]
+      # Seed vs Series A: review only, and only when close in time and amount.
+      - {labels: [seed, series A], review_only: true, max_date_gap_days: 30, max_amount_diff_pct: 15}
+    round_wildcards:
+      labels: [strategic, token sale]
+      compatible_with: [pre-seed, seed, series A, series B, series C, series D, series E, series F, series G+]

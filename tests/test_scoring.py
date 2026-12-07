@@ -151,9 +151,38 @@ def test_preseed_vs_seed_is_adjacent_cross_source_only(cfg, make_pair):
     st, row = pass_status(cfg, make_pair, "cross_source", a, b)
     assert st == "auto_merged" and row["round_relation"] == "adjacent", row["reason"]
     assert pass_status(cfg, make_pair, "within_source", a, b)[0] == "rejected"
-    # seed vs series A is still a hard conflict
+    # seed vs series A is a hard conflict within one source
     c = {**b, "round": "Series A"}
-    assert pass_status(cfg, make_pair, "cross_source", a | {"round": "Seed"}, c)[0] == "rejected"
+    assert pass_status(cfg, make_pair, "within_source", a | {"round": "Seed"}, c)[0] == "rejected"
+
+
+def test_seed_vs_series_a_reviewed_only_when_close(cfg, make_pair):
+    seed = {**FOO, "round": "Seed Round", "date": "2022-05-01", "amount": 8_000_000}
+    a_close = {**FOO, "round": "Series A / Series A / Early Stage VC", "date": "2022-05-20", "amount": 8_500_000}
+    st, row = pass_status(cfg, make_pair, "cross_source", seed, a_close)
+    assert st == "needs_review" and row["round_relation"] == "adjacent", row["reason"]   # never auto
+    st, row = pass_status(cfg, make_pair, "cross_source", seed, {**a_close, "date": "2022-06-15"})   # 45 days
+    assert st == "rejected" and "adjacent rounds are reviewed only within 30 days" in row["reason"]
+    st, _ = pass_status(cfg, make_pair, "cross_source", seed, {**a_close, "amount": 12_000_000})     # 33% apart
+    assert st == "rejected"
+    st, _ = pass_status(cfg, make_pair, "cross_source", seed, {**a_close, "amount": float("nan")})   # undisclosed
+    assert st == "rejected"
+
+
+def test_strategic_and_token_sale_vs_any_stage_go_to_review(cfg, make_pair):
+    for wild in ("Strategic", "Token Sale"):
+        for stage in ("Pre-Seed", "Seed Round", "Series A", "Series C", "Series B Extension"):
+            a = {**FOO, "round": wild, "date": "2022-05-01", "amount": 8_000_000}
+            b = {**FOO, "round": stage, "date": "2022-05-01", "amount": 8_000_000}
+            st, row = pass_status(cfg, make_pair, "cross_source", a, b)
+            assert st == "needs_review" and row["round_relation"] == "wildcard", (wild, stage, row["reason"])
+            # same company, 100 days apart: still reviewable (not rejected on round alone)
+            assert pass_status(cfg, make_pair, "cross_source", a, {**b, "date": "2022-08-09"})[0] == "needs_review"
+    # not a stage round: still a conflict
+    a = {**FOO, "round": "Strategic", "date": "2022-05-01"}
+    assert pass_status(cfg, make_pair, "cross_source", a, {**a, "round": "Token Sale"})[0] == "rejected"
+    # within one source the label difference stays a conflict
+    assert pass_status(cfg, make_pair, "within_source", a, {**a, "round": "Seed"})[0] == "rejected"
 
 
 def test_within_source_over_90_days_rejected_31_to_90_reviewed(cfg, make_pair):
