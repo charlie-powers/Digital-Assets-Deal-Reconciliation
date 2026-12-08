@@ -347,10 +347,10 @@ shown on the review card.
 
   | Field | Rule |
   |---|---|
-  | Amount | your correct amount from the review card (`amount_verifications`, confidence `manual`) > web-verified high/medium > PitchBook > Block. `deals.amount_source` = manual / verified / pitchbook / block. Low-confidence lookups are never used. |
+  | Amount | your correct amount from the review card (merged amount in `amount_verifications`, confidence `manual`, or a corrected row amount; latest wins) > web-verified high/medium > PitchBook > Block. `deals.amount_source` = manual / verified / pitchbook / block. Low-confidence lookups are never used. |
   | Company name | the PitchBook name if the deal has a PitchBook row, else the longest name that is not truncated (`...`). (`companies.canonical_name` is separate: the company's most common name.) |
-  | Round | your round override from the review card (latest decision wins) > the most specific: a known stage (pre-seed … series G+) > other labels (token sale…) > strategic > unknown/blank; ties follow source priority |
-  | Date | your date override, else PitchBook close date, else the earliest announce date (see *Merged deal values*) |
+  | Round | your round override or a corrected row round from the review card (latest wins) > the most specific: a known stage (pre-seed … series G+) > other labels (token sale…) > strategic > unknown/blank; ties follow source priority |
+  | Date | your date override or a corrected row date (latest wins), else PitchBook close date, else the earliest announce date (see *Merged deal values*) |
   | Lead / other investors | union of all rows, de-duplicated on the normalized investor name |
   | Categories | every source's own category, unmerged: `deals.source_categories` (e.g. `pitchbook: Fintech \| block: DeFi`) |
 
@@ -364,6 +364,14 @@ shown on the review card.
   *B's round* or *Type one*. The choice is saved with the decision in `data/review_decisions.csv`
   (`round_from_row` = a row id, or `round_typed` = the label you typed) and re-applied on every
   rerun; an undo or a later "Not a match" drops it, like the date override.
+- **Row corrections on the review card:** *Correct row A* / *Correct row B* each take an optional
+  correct amount ($M), date, round and source URL. They are saved when you press **Match** or
+  **Not a match** (never on Skip) into `data/review_decisions.csv` (`a_…` / `b_…` columns) and
+  re-applied on every rerun. Each counts as a manual override of that row -- same priority as the
+  manual amount / round / date overrides, the latest manual choice wins -- for whatever deal the
+  row is in: on a match, the merged deal; on a not-a-match, each row's own deal. An undo drops
+  that decision's corrections. Original source values are never changed (`deal_sources`, Master
+  list source groups).
 - **Master list tab:** one row per deal with three column groups side by side (tinted green /
   blue / orange): **Consolidation** (company, amount, round, date, category: the reconciled
   values), **PitchBook** and **The Block** (each source's original values from `raw_deals`, never
@@ -474,9 +482,11 @@ It holds **only** these columns:
 | `date_from_row` | on a confirm with a date override: the `source_row_id` whose date to keep (else blank) |
 | `round_from_row` | on a confirm with a round override: the `source_row_id` whose round to keep (else blank) |
 | `round_typed` | on a confirm: a round label you typed on the review card (else blank) |
+| `a_amount_usd`, `a_date`, `a_round`, `a_source_url` (and `b_…`) | on a match **or** not-a-match: your corrections for row A / B from the review card (amount in USD, ISO date) |
 
-There are no company names, amounts, deal dates, source round labels, investors, categories,
-scores or reviewer names (`round_typed`, like `note`, holds only what you typed). A `source_row_id` is an opaque key: PitchBook's own Deal ID, or a hash of the Block row.
+There are no company names, source amounts / dates / round labels, investors, categories, scores
+or reviewer names. `round_typed` and the `a_…` / `b_…` correction columns, like `note`, hold only
+what you typed: your own figures and an optional public link. A `source_row_id` is an opaque key: PitchBook's own Deal ID, or a hash of the Block row.
 Skips aren't exported because they don't change results.
 
 > **Keep deal details out of review notes.** The note is the only free-text field, and it is

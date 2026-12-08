@@ -27,7 +27,7 @@ import duckdb
 import pandas as pd
 
 from dealrecon.config import AppConfig
-from dealrecon.decisions_file import import_review_decisions
+from dealrecon.decisions_file import OVERRIDE_COLUMNS, import_review_decisions
 from dealrecon.verifications_file import load_amount_verifications
 
 SCHEMA_SQL = """
@@ -161,7 +161,10 @@ CREATE TABLE IF NOT EXISTS review_log (
     decided_at       TIMESTAMP NOT NULL,
     date_from_row    VARCHAR,            -- confirmed only: keep this row's date for the merged deal
     round_from_row   VARCHAR,            -- confirmed only: keep this row's round
-    round_typed      VARCHAR             -- confirmed only: round label typed by the reviewer
+    round_typed      VARCHAR,            -- confirmed only: round label typed by the reviewer
+    -- per-row corrections (confirmed or rejected), stored as text: amount in USD, ISO date
+    a_amount_usd VARCHAR, a_date VARCHAR, a_round VARCHAR, a_source_url VARCHAR,
+    b_amount_usd VARCHAR, b_date VARCHAR, b_round VARCHAR, b_source_url VARCHAR
 );
 
 -- ---------------------------------------------------------------------------
@@ -324,7 +327,7 @@ def init_schema(con: duckdb.DuckDBPyConnection, cfg: AppConfig | None = None) ->
         con.execute("INSERT OR REPLACE INTO schema_meta VALUES ('version', ?)", [str(SCHEMA_VERSION)])
     con.execute(SCHEMA_SQL)
     # review_log is persistent, so new columns are added in place (never dropped).
-    for col in ("date_from_row", "round_from_row", "round_typed"):
+    for col in OVERRIDE_COLUMNS:
         con.execute(f"ALTER TABLE review_log ADD COLUMN IF NOT EXISTS {col} VARCHAR")
     if cfg is not None:
         import_review_decisions(con, cfg.review_decisions)

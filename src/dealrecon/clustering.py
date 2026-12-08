@@ -24,9 +24,13 @@ DEALS
     investors     lead and other investors: union of all rows, de-duplicated on the
                   normalized investor name
     categories    every source's own category kept, unmerged (deals.source_categories)
+  Per-row corrections (review card, "Correct row A / B", saved with Match OR Not a match;
+  see row_corrections()): a corrected amount / round / date counts as a manual override of
+  that row -- same priority as the reviewer's manual amount / round / date override, latest
+  wins -- for whatever deal the row ends up in.
   close_date -- see pick_close_date():
-    1. a reviewer's date override (Match with "keep A's / B's date")
-                                         -> date_source "manual_<source>"
+    1. a reviewer's date override (Match with "keep A's / B's date") or corrected row date
+       (latest wins)                     -> date_source "manual_<source>"
     2. a real close date (PitchBook Deal Date) -> "pitchbook"
     3. otherwise the EARLIEST announcement date of the highest-priority source in
        the deal (e.g. two Block rows of one deal)  -> "block_announced"
@@ -53,6 +57,7 @@ import duckdb
 import pandas as pd
 
 from dealrecon.config import AppConfig
+from dealrecon.decisions_file import CORRECTION_COLUMNS
 from dealrecon.verifications_file import MANUAL, TRUSTED, latest_verifications
 from dealrecon.db import replace_table
 from dealrecon.normalize import Normalizer
@@ -209,17 +214,77 @@ def _pick_round_override(rows: list[dict], round_ovr: dict[str, dict] | None) ->
     return (rnd if _present(rnd) else UNKNOWN), bool(row.get("is_extension")) if _present(row.get("is_extension")) else False
 
 
+def row_corrections(con: duckdb.DuckDBPyConnection) -> dict[str, dict[str, dict[str, Any]]]:
+    """source_row_id -> {"amount" | "date" | "round": {"at", "value", "url"}}: the reviewer's
+    per-row corrections from the review card (saved with Match or Not a match).
+
+    Only the latest decision per pair counts (an undo drops that pair's corrections); across
+    pairs, the latest correction of each field of a row wins."""
+    cols = ", ".join(CORRECTION_COLUMNS)
+    rows = con.execute(f"""
+        SELECT source_row_id_a, source_row_id_b, decided_at, {cols} FROM (
+            SELECT *, row_number() OVER (PARTITION BY source_row_id_a, source_row_id_b
+                                         ORDER BY decided_at DESC, review_id DESC) AS rn
+            FROM review_log WHERE decision IN ('confirmed', 'rejected', 'reset')
+        ) WHERE rn = 1 AND decision IN ('confirmed', 'rejected')
+    """).df()
+    out: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in rows.to_dict("records"):
+        for side in ("a", "b"):
+            rid, url = r[f"source_row_id_{side}"], r[f"{side}_source_url"]
+            for field, key in (("amount_usd", "amount"), ("date", "date"), ("round", "round")):
+                v = r[f"{side}_{field}"]
+                if not _present(v) or not str(v).strip():
+                    continue
+                value = float(v) if key == "amount" else (pd.Timestamp(v).normalize() if key == "date" else str(v))
+                fix = {"at": r["decided_at"], "value": value, "url": url if _present(url) else None}
+                cur = out.setdefault(rid, {}).get(key)
+                if cur is None or pd.Timestamp(fix["at"]) >= pd.Timestamp(cur["at"]):
+                    out[rid][key] = fix
+    return out
+
+
+def fold_corrections(verifs: dict[str, dict], round_ovr: dict[str, dict],
+                     fixes: dict[str, dict[str, dict[str, Any]]]) -> tuple[dict, dict, dict[str, dict]]:
+    """Fold per-row corrections into the inputs of merge_fields: a corrected amount becomes a
+    'manual' verification of that row, a corrected round a typed round override of that row
+    (each only if newer than what is there). Returns (verifs, round_ovr, date_fixes)."""
+    verifs, round_ovr, date_fixes = dict(verifs), dict(round_ovr), {}
+    for rid, f in fixes.items():
+        if (a := f.get("amount")) is not None:
+            cur = verifs.get(rid)
+            if cur is None or cur["confidence"] != MANUAL or pd.Timestamp(a["at"]) >= pd.Timestamp(cur["verified_at"]):
+                verifs[rid] = {"confidence": MANUAL, "verified_amount_usd": a["value"], "verified_at": a["at"],
+                               "source_url": a["url"], "source_name": "Reviewer (row correction)"}
+        if (r := f.get("round")) is not None:
+            cur = round_ovr.get(rid)
+            if cur is None or pd.Timestamp(r["at"]) >= pd.Timestamp(cur["at"]):
+                round_ovr[rid] = {"at": r["at"], "from_row": None, "typed": r["value"]}
+        if (d := f.get("date")) is not None:
+            date_fixes[rid] = d
+    return verifs, round_ovr, date_fixes
+
+
 def pick_close_date(rows: list[dict], prio: dict[str, int],
-                    overrides: dict[str, Any] | None = None) -> tuple[Any, str, str]:
+                    overrides: dict[str, Any] | None = None,
+                    date_fixes: dict[str, dict] | None = None) -> tuple[Any, str, str]:
     """(close_date, date_source, rule in words) for one deal's source rows.
 
     Each row needs source, source_row_id, close_date, announce_date."""
-    overrides = overrides or {}
-    chosen = [r for r in rows if r["source_row_id"] in overrides]
-    if chosen:
-        r = max(chosen, key=lambda r: overrides[r["source_row_id"]])   # latest override wins
-        date = r["close_date"] if _present(r["close_date"]) else r["announce_date"]
-        return date, f"manual_{r['source']}", f"reviewer kept the {r['source']} row's date"
+    overrides, date_fixes = overrides or {}, date_fixes or {}
+    manual = []   # (when, date, source, rule)
+    for r in rows:
+        rid = r["source_row_id"]
+        if rid in overrides:
+            date = r["close_date"] if _present(r["close_date"]) else r["announce_date"]
+            manual.append((pd.Timestamp(overrides[rid]), date, r["source"],
+                           f"reviewer kept the {r['source']} row's date"))
+        if rid in date_fixes:
+            manual.append((pd.Timestamp(date_fixes[rid]["at"]), date_fixes[rid]["value"], r["source"],
+                           f"reviewer's corrected date for the {r['source']} row"))
+    if manual:
+        _, date, source, rule = max(manual, key=lambda m: m[0])   # latest manual choice wins
+        return date, f"manual_{source}", rule
     ordered = sorted(rows, key=lambda r: (prio.get(r["source"], len(prio)), r["source_row_id"]))
     close_row = next((r for r in ordered if _present(r["close_date"])), None)
     if close_row is not None:
@@ -270,14 +335,15 @@ def _pick_verification(rows: list[dict], verifs: dict[str, dict]) -> tuple[dict 
 
 def merge_fields(rows: list[dict], prio: dict[str, int], verifs: dict[str, dict] | None = None,
                  overrides: dict[str, Any] | None = None, norm: Normalizer | None = None,
-                 stages: list[str] | None = None, round_ovr: dict[str, dict] | None = None) -> dict[str, Any]:
+                 stages: list[str] | None = None, round_ovr: dict[str, dict] | None = None,
+                 date_fixes: dict[str, dict] | None = None) -> dict[str, Any]:
     """Merged values for one deal's source rows (see module docstring). Used by
     build_deals_and_companies and the review-card preview, so every merge follows
     the same rules."""
     g = sorted(rows, key=lambda r: (prio.get(r["source"], len(prio)), r["source_row_id"]))
     stage_set = set(stages or DEFAULT_STAGES)
     rnd_row = min(g, key=lambda r: _round_rank(r.get("round_type_normalized"), stage_set))   # ties: priority
-    close_date, date_source, date_rule = pick_close_date(g, prio, overrides)
+    close_date, date_source, date_rule = pick_close_date(g, prio, overrides, date_fixes)
     amount_row = next((r for r in g if _present(r.get("amount_usd"))), None)
     amount_usd = float(amount_row["amount_usd"]) if amount_row is not None else None
     amount_source = amount_row["source"] if amount_row is not None else None
@@ -322,7 +388,8 @@ def _stages(cfg: AppConfig) -> list[str]:
 
 def preview_merge(con: duckdb.DuckDBPyConnection, cfg: AppConfig, row_a: str, row_b: str,
                   date_from_row: str | None = None, manual_amount: float | None = None,
-                  round_from_row: str | None = None, round_typed: str | None = None) -> dict[str, Any]:
+                  round_from_row: str | None = None, round_typed: str | None = None,
+                  corrections: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """merge_fields() for what a Match on (row_a, row_b) would produce: the union of both
     rows' current deals, existing overrides, plus the optional new date / amount / round."""
     cols = ("source, source_row_id, company_name, round_type_normalized, is_extension, amount_usd, "
@@ -345,8 +412,17 @@ def preview_merge(con: duckdb.DuckDBPyConnection, cfg: AppConfig, row_a: str, ro
     if typed or round_from_row:
         o = {"at": pd.Timestamp.max, "from_row": None if typed else round_from_row, "typed": typed}
         rovr = {**rovr, row_a: o, row_b: o}
+    fixes = row_corrections(con)
+    for side, rid in (("a", row_a), ("b", row_b)):   # what is typed on the card right now
+        for field, key in (("amount_usd", "amount"), ("date", "date"), ("round", "round")):
+            v = (corrections or {}).get(side, {}).get(field)
+            if v is not None and not (isinstance(v, str) and not v.strip()):
+                value = float(v) if key == "amount" else (pd.Timestamp(v).normalize() if key == "date" else str(v).strip())
+                fixes.setdefault(rid, {})[key] = {"at": pd.Timestamp.max, "value": value, "url": None}
+    verifs, rovr, date_fixes = fold_corrections(verifs, rovr, fixes)
     prio = {s: i for i, s in enumerate(cfg.source_priority)}
-    return merge_fields(rows, prio, verifs, overrides, Normalizer(cfg.normalization), _stages(cfg), rovr)
+    return merge_fields(rows, prio, verifs, overrides, Normalizer(cfg.normalization), _stages(cfg), rovr,
+                        date_fixes)
 
 
 def preview_merged_date(con: duckdb.DuckDBPyConnection, cfg: AppConfig, row_a: str, row_b: str,
@@ -395,6 +471,7 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
     overrides = date_overrides(con)
     verifs = latest_verifications(con)
     rovr = round_overrides(con)
+    verifs, rovr, date_fixes = fold_corrections(verifs, rovr, row_corrections(con))
     stages = _stages(cfg)
     conflict_pct = float(cfg.matching.get("amount_conflict_pct", 15))
 
@@ -413,7 +490,7 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
         i = j
 
         deal_id = _hash_id("D", min(r["source_row_id"] for r in g))
-        m = merge_fields(g, prio, verifs, overrides, norm, stages, rovr)
+        m = merge_fields(g, prio, verifs, overrides, norm, stages, rovr, date_fixes)
         verif = m["verification"]
         dates = [pd.Timestamp(r["match_date"]) for r in g if present(r["match_date"])]
         amounts = [float(r["amount_usd"]) for r in g if present(r["amount_usd"])]

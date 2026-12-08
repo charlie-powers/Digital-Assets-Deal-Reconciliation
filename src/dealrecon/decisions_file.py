@@ -12,6 +12,11 @@ whose date / round the reviewer chose to keep for the merged deal (blank = the
 normal rule). round_typed is a round label the reviewer typed (like the note, the
 reviewer's own words -- e.g. "Series A").
 
+Per-row corrections (Match OR Not a match), the reviewer's own figures for row A / B:
+    a_amount_usd, a_date, a_round, a_source_url, b_amount_usd, b_date, b_round, b_source_url
+They are manual overrides for that row (see clustering.row_corrections): on a match they feed
+the merged deal, on a "not a match" each row's own deal.
+
 No company names, amounts, dates of deals, investors or categories. A
 source_row_id is an opaque key: "pitchbook:<Deal ID>" or "block:h<hash>".
 The free-text `note` is whatever the reviewer typed -- keep deal details out of it.
@@ -38,7 +43,9 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-OVERRIDE_COLUMNS = ["date_from_row", "round_from_row", "round_typed"]
+CORRECTION_FIELDS = ["amount_usd", "date", "round", "source_url"]
+CORRECTION_COLUMNS = [f"{side}_{f}" for side in ("a", "b") for f in CORRECTION_FIELDS]
+OVERRIDE_COLUMNS = ["date_from_row", "round_from_row", "round_typed", *CORRECTION_COLUMNS]
 EXPORT_COLUMNS = ["source_row_id_a", "source_row_id_b", "decision", "decided_at", "note", *OVERRIDE_COLUMNS]
 REQUIRED_COLUMNS = EXPORT_COLUMNS[:5]   # files written before the override columns existed still import
 EXPORTED_DECISIONS = ("confirmed", "rejected", "reset")
@@ -50,8 +57,7 @@ def export_review_decisions(con: duckdb.DuckDBPyConnection, path: Path | None) -
         return 0
     path = Path(path)
     df = con.execute(f"""
-        SELECT source_row_id_a, source_row_id_b, decision, decided_at, note, date_from_row,
-               round_from_row, round_typed
+        SELECT source_row_id_a, source_row_id_b, decision, decided_at, note, {", ".join(OVERRIDE_COLUMNS)}
         FROM review_log
         WHERE decision IN {EXPORTED_DECISIONS}
         ORDER BY decided_at, review_id
@@ -65,7 +71,7 @@ def export_review_decisions(con: duckdb.DuckDBPyConnection, path: Path | None) -
             w.writerow([r.source_row_id_a, r.source_row_id_b, r.decision,
                         pd.Timestamp(r.decided_at).isoformat(),  # microseconds kept: exact round-trip
                         *["" if v is None or pd.isna(v) else v
-                          for v in (r.note, r.date_from_row, r.round_from_row, r.round_typed)]])
+                          for v in (r.note, *(getattr(r, c) for c in OVERRIDE_COLUMNS))]])
     os.replace(tmp, path)  # atomic: never leaves a half-written file
     return len(df)
 
@@ -92,11 +98,11 @@ def import_review_decisions(con: duckdb.DuckDBPyConnection, path: Path | None) -
     con.register("_decisions_csv", df[EXPORT_COLUMNS])
     try:
         before = con.execute("SELECT count(*) FROM review_log").fetchone()[0]
-        con.execute("""
+        con.execute(f"""
             INSERT INTO review_log (source_row_id_a, source_row_id_b, decision, decided_at, note, reviewer,
-                                    date_from_row, round_from_row, round_typed)
+                                    {", ".join(OVERRIDE_COLUMNS)})
             SELECT c.source_row_id_a, c.source_row_id_b, c.decision, c.decided_at, c.note, 'imported',
-                   c.date_from_row, c.round_from_row, c.round_typed
+                   {", ".join("c." + col for col in OVERRIDE_COLUMNS)}
             FROM _decisions_csv c
             WHERE NOT EXISTS (
                 SELECT 1 FROM review_log r

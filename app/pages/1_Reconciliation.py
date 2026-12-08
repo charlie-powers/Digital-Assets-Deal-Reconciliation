@@ -31,7 +31,7 @@ from dealrecon.master import summary as master_summary
 from dealrecon.pipeline import run_all
 from dealrecon.queries import (DealFilters, amount_checks, date_discrepancies, deals_table, filter_options, has_data,
                                ingest_log, pair_detail, recent_decisions, review_queue, summary_stats)
-from dealrecon.review import record_decision
+from dealrecon.review import clean_corrections, record_decision
 from dealrecon.verifications_file import record_manual_amount
 
 st.set_page_config(page_title="Reconciliation", page_icon=":material/join:", layout="wide")
@@ -206,13 +206,19 @@ def decide(pid: str, decision: str, next_pid: str | None) -> None:
     round_pick = st.session_state.get(f"roundpick_{pid}") if decision == "confirmed" else None
     round_typed = (st.session_state.get(f"round_typed_{pid}") or "").strip() if round_pick == TYPE_ROUND else None
     round_from = round_pick if round_pick not in (None, TYPE_ROUND) else None
+    fixes = row_fixes(pid) if decision in ("confirmed", "rejected") else None
+    try:
+        clean_corrections(fixes)   # check before anything is saved
+    except ValueError as exc:
+        st.session_state["decision_error"] = f"Not saved: {exc}"
+        return
     with connection(cfg) as c:
         if manual_m:   # saved to data/amount_verifications.csv (confidence "manual") before the merge rebuild
             row_a = c.execute("SELECT source_row_id_a FROM match_candidates WHERE pair_id = ?", [pid]).fetchone()[0]
             record_manual_amount(c, cfg.amount_verifications, row_a, manual_m * 1e6,
                                  (st.session_state.get(f"amount_url_{pid}") or "").strip(), note)
         record_decision(c, cfg, pid, decision, note, rebuild=decision != "skipped", date_from_row=keep_date,
-                        round_from_row=round_from, round_typed=round_typed or None)
+                        round_from_row=round_from, round_typed=round_typed or None, corrections=fixes)
     if decision == "skipped":
         st.session_state.setdefault("skipped", set()).add(pid)
     st.session_state["reviewed_session"] = st.session_state.get("reviewed_session", 0) + 1
@@ -223,6 +229,30 @@ def decide(pid: str, decision: str, next_pid: str | None) -> None:
 
 
 TYPE_ROUND = "__typed__"   # review-card round choice: "type one"
+
+
+def row_fixes(pid: str) -> dict[str, dict]:
+    """Per-row corrections typed on the card: {"a": {...}, "b": {...}} (amounts in USD)."""
+    out = {}
+    for side in ("a", "b"):
+        g = lambda f: st.session_state.get(f"fix_{pid}_{side}_{f}")  # noqa: E731
+        amt = g("amount")
+        fix = {"amount_usd": amt * 1e6 if amt else None, "date": g("date"),
+               "round": (g("round") or "").strip() or None, "source_url": (g("url") or "").strip() or None}
+        if any(v for k, v in fix.items() if k != "source_url"):
+            out[side] = fix
+    return out
+
+
+def row_fix_inputs(pid: str, side: str, label: str) -> None:
+    with st.expander(f"Correct row {label} (optional)"):
+        c1, c2 = st.columns(2)
+        c1.number_input("Correct amount ($M)", min_value=0.0, value=None, step=0.1, format="%.2f",
+                        key=f"fix_{pid}_{side}_amount")
+        c2.date_input("Correct date", value=None, min_value=pd.Timestamp("1990-01-01"),
+                      max_value=pd.Timestamp("2035-12-31"), key=f"fix_{pid}_{side}_date", format="YYYY-MM-DD")
+        c1.text_input("Correct round", key=f"fix_{pid}_{side}_round", placeholder="e.g. seed, series A, strategic")
+        c2.text_input("Source URL", key=f"fix_{pid}_{side}_url", placeholder="https://...")
 
 
 # --------------------------------------------------------------------------- 1. run
@@ -308,6 +338,8 @@ try:
         done = st.session_state.get("reviewed_session", 0)
         if msg := st.session_state.pop("last_decision", None):
             st.toast(msg)
+        if err := st.session_state.pop("decision_error", None):
+            st.error(err)
 
         # Progress: decisions made this session vs what is left (current filters).
         total = done + len(pending)
@@ -344,6 +376,14 @@ try:
                                icon=":material/flag:")
                 render_card(*detail)
                 _, side_a, side_b = detail
+                fa, fb = st.columns(2)
+                with fa:
+                    row_fix_inputs(pid, "a", "A")
+                with fb:
+                    row_fix_inputs(pid, "b", "B")
+                st.caption("Row corrections are saved when you press **Match** (they feed the merged deal) or "
+                           "**Not a match** (each row's own deal). They override that row's source values, "
+                           "like a manual amount; the original source values are never changed.")
 
                 def side_date(side: dict) -> str:
                     if pd.notna(side.get("close_date")):
@@ -381,11 +421,13 @@ try:
                               help="Optional link backing the correct amount (saved with it).")
                 mp = preview_merge(con, cfg, side_a["source_row_id"], side_b["source_row_id"], keep,
                                    manual_m * 1e6 if manual_m else None,
-                                   rpick if rpick not in (None, TYPE_ROUND) else None, rtyped)
+                                   rpick if rpick not in (None, TYPE_ROUND) else None, rtyped,
+                                   row_fixes(pid))
                 rule = mp["date_rule"]
                 if keep:
                     rule = f"your override: keep {'A' if keep == side_a['source_row_id'] else 'B'}'s date"
-                amt_rule = {"manual": "your correct amount" if manual_m else "earlier manual amount",
+                amt_rule = {"manual": "your correct amount" if manual_m or any(
+                                    f.get("amount_usd") for f in row_fixes(pid).values()) else "earlier manual amount",
                             "verified": "web-verified", "pitchbook": "PitchBook",
                             "block": "Block"}.get(mp["amount_source"], "none disclosed")
                 st.info(md_safe(
