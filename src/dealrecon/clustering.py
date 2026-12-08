@@ -11,17 +11,27 @@ DEALS
 
   deal_id  = "D" + sha1(smallest source_row_id in the cluster)[:12]
              -> stable across reruns as long as that row is still in the cluster.
-  Merged values come from the first source in settings.merge.source_priority that
-  has them. close_date -- see pick_close_date():
+  Merged values -- ONE function, merge_fields(), used for every merge (auto-merges,
+  manual matches, and the review card's "If merged" preview):
+    amount        reviewer's manual amount (amount_verifications, confidence 'manual')
+                  > web-verified high/medium > PitchBook > Block
+    company_name  the PitchBook name if a PitchBook row is in the deal, else the longest
+                  name that is not truncated (ends in "..." or an ellipsis character)
+    round_type    the most specific: a known stage (pre-seed .. series G+) beats other
+                  labels (token sale...), which beat strategic, which beats unknown/blank;
+                  ties -> source priority
+    investors     lead and other investors: union of all rows, de-duplicated on the
+                  normalized investor name
+    categories    every source's own category kept, unmerged (deals.source_categories)
+  close_date -- see pick_close_date():
     1. a reviewer's date override (Match with "keep A's / B's date")
                                          -> date_source "manual_<source>"
     2. a real close date (PitchBook Deal Date) -> "pitchbook"
     3. otherwise the EARLIEST announcement date of the highest-priority source in
        the deal (e.g. two Block rows of one deal)  -> "block_announced"
-  Each row's own close / announce dates stay in deal_sources. amount_usd is the first disclosed amount in priority order,
-  so an undisclosed Block amount is backfilled from a matched PitchBook row
-  (amount_source records which). date_diff_days is the spread of dates across the
-  deal's source rows.
+  Each row's own close / announce dates and amounts stay in deal_sources. amount_source
+  says which rule gave the amount (manual | verified | pitchbook | block). date_diff_days
+  is the spread of dates across the deal's source rows.
 
 COMPANIES
   * Deals with a website domain: one company per domain.
@@ -42,7 +52,7 @@ import duckdb
 import pandas as pd
 
 from dealrecon.config import AppConfig
-from dealrecon.verifications_file import TRUSTED, latest_verifications
+from dealrecon.verifications_file import MANUAL, TRUSTED, latest_verifications
 from dealrecon.db import replace_table
 from dealrecon.normalize import Normalizer
 
@@ -184,6 +194,113 @@ def pick_close_date(rows: list[dict], prio: dict[str, int],
     return date, f"{top}_announced", f"earliest {top} announce date"
 
 
+DEFAULT_STAGES = ["pre-seed", "seed", "series A", "series B", "series C", "series D", "series E",
+                  "series F", "series G+"]
+TRUNCATED = ("...", "\u2026")
+
+
+def _round_rank(label: Any, stages: set[str]) -> int:
+    if not isinstance(label, str) or not label or label == UNKNOWN:
+        return 3
+    if label in stages:
+        return 0
+    return 2 if label == "strategic" else 1
+
+
+def _pick_name(rows: list[dict]) -> Any:
+    pb = [r["company_name"] for r in rows if r["source"] == "pitchbook" and _present(r["company_name"])]
+    if pb:
+        return pb[0]
+    names = [r["company_name"] for r in rows if _present(r["company_name"])]
+    if not names:
+        return None
+    full = [x for x in names if not str(x).rstrip().endswith(TRUNCATED)] or names
+    return max(full, key=lambda x: (len(str(x)), -names.index(x)))
+
+
+def _pick_verification(rows: list[dict], verifs: dict[str, dict]) -> tuple[dict | None, dict | None]:
+    """(verification that sets the amount, verification to show). Manual beats
+    high/medium regardless of date; within a level the latest wins."""
+    found = [verifs[r["source_row_id"]] for r in rows if r["source_row_id"] in verifs]
+
+    def latest(vs):
+        return max(vs, key=lambda v: pd.Timestamp(v["verified_at"])) if vs else None
+
+    manual = latest([v for v in found if v["confidence"] == MANUAL and _present(v["verified_amount_usd"])])
+    trusted = latest([v for v in found if v["confidence"] in TRUSTED and _present(v["verified_amount_usd"])])
+    used = manual or trusted
+    return used, used or latest(found)
+
+
+def merge_fields(rows: list[dict], prio: dict[str, int], verifs: dict[str, dict] | None = None,
+                 overrides: dict[str, Any] | None = None, norm: Normalizer | None = None,
+                 stages: list[str] | None = None) -> dict[str, Any]:
+    """Merged values for one deal's source rows (see module docstring). Used by
+    build_deals_and_companies and the review-card preview, so every merge follows
+    the same rules."""
+    g = sorted(rows, key=lambda r: (prio.get(r["source"], len(prio)), r["source_row_id"]))
+    stage_set = set(stages or DEFAULT_STAGES)
+    rnd_row = min(g, key=lambda r: _round_rank(r.get("round_type_normalized"), stage_set))   # ties: priority
+    close_date, date_source, date_rule = pick_close_date(g, prio, overrides)
+    amount_row = next((r for r in g if _present(r.get("amount_usd"))), None)
+    amount_usd = float(amount_row["amount_usd"]) if amount_row is not None else None
+    amount_source = amount_row["source"] if amount_row is not None else None
+    used, shown = _pick_verification(g, verifs or {})
+    if used is not None:
+        amount_usd = float(used["verified_amount_usd"])
+        amount_source = "manual" if used["confidence"] == MANUAL else "verified"
+    cats = []
+    for r in g:
+        c = r.get("source_category")
+        if _present(c) and str(c).strip() and f"{r['source']}: {c}" not in cats:
+            cats.append(f"{r['source']}: {c}")
+    rnd = rnd_row.get("round_type_normalized")
+    out = {
+        "company_name": _pick_name(g),
+        "round_type": rnd if _present(rnd) else UNKNOWN,
+        "is_extension": bool(rnd_row.get("is_extension")) if _present(rnd_row.get("is_extension")) else False,
+        "amount_usd": amount_usd,
+        "amount_source": amount_source,
+        "close_date": close_date,
+        "date_source": date_source,
+        "date_rule": date_rule,
+        "verification": shown,
+        "source_categories": " | ".join(cats) or None,
+    }
+    if norm is not None:
+        out["lead_investors"] = _merge_investors([r.get("lead_investors") for r in g], norm)
+        out["investors"] = _merge_investors([r.get("investors") for r in g], norm)
+    return out
+
+
+def _stages(cfg: AppConfig) -> list[str]:
+    wild = (cfg.matching.get("broad_auto_merge") or {}).get("wildcards") or {}
+    return list(wild.get("compatible_with") or DEFAULT_STAGES)
+
+
+def preview_merge(con: duckdb.DuckDBPyConnection, cfg: AppConfig, row_a: str, row_b: str,
+                  date_from_row: str | None = None, manual_amount: float | None = None) -> dict[str, Any]:
+    """merge_fields() for what a Match on (row_a, row_b) would produce: the union of both
+    rows' current deals, existing overrides, plus the optional new date / amount."""
+    cols = ("source, source_row_id, company_name, round_type_normalized, is_extension, amount_usd, "
+            "close_date, announce_date, lead_investors, investors, source_category")
+    rows = con.execute(f"""
+        SELECT {cols} FROM normalized_deals WHERE source_row_id IN (
+            SELECT source_row_id FROM deal_sources
+            WHERE deal_id IN (SELECT deal_id FROM deal_sources WHERE source_row_id IN (?, ?))
+            UNION SELECT ? UNION SELECT ?)
+    """, [row_a, row_b, row_a, row_b]).df().to_dict("records")
+    overrides = date_overrides(con)
+    if date_from_row:
+        overrides = {**overrides, date_from_row: pd.Timestamp.max}
+    verifs = latest_verifications(con)
+    if manual_amount is not None:
+        verifs = {**verifs, row_a: {"confidence": MANUAL, "verified_amount_usd": float(manual_amount),
+                                    "verified_at": pd.Timestamp.max, "source_url": None, "source_name": "Reviewer"}}
+    prio = {s: i for i, s in enumerate(cfg.source_priority)}
+    return merge_fields(rows, prio, verifs, overrides, Normalizer(cfg.normalization), _stages(cfg))
+
+
 def preview_merged_date(con: duckdb.DuckDBPyConnection, cfg: AppConfig, row_a: str, row_b: str,
                         date_from_row: str | None = None) -> tuple[Any, str, str]:
     """The close_date a Match on (row_a, row_b) would give: the union of both rows'
@@ -229,6 +346,7 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
     present = _present
     overrides = date_overrides(con)
     verifs = latest_verifications(con)
+    stages = _stages(cfg)
     conflict_pct = float(cfg.matching.get("amount_conflict_pct", 15))
 
     cols = ["_root", "source", "source_row_id", "company_name", "company_name_normalized", "website_domain",
@@ -246,33 +364,25 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
         i = j
 
         deal_id = _hash_id("D", min(r["source_row_id"] for r in g))
-        primary = g[0]
-        rnd_row = next((r for r in g if r["round_type_normalized"] != UNKNOWN), primary)
-        close_date, date_source, _rule = pick_close_date(g, prio, overrides)
+        m = merge_fields(g, prio, verifs, overrides, norm, stages)
+        verif = m["verification"]
         dates = [pd.Timestamp(r["match_date"]) for r in g if present(r["match_date"])]
         amounts = [float(r["amount_usd"]) for r in g if present(r["amount_usd"])]
-        amount_row = next((r for r in g if present(r["amount_usd"])), None)
-        amount_usd = float(amount_row["amount_usd"]) if amount_row is not None else None
-        amount_source = amount_row["source"] if amount_row is not None else None
         diff_pct = ((max(amounts) - min(amounts)) / max(amounts) * 100) if amounts and max(amounts) else None
-        found = [verifs[r["source_row_id"]] for r in g if r["source_row_id"] in verifs]
-        verif = max(found, key=lambda v: v["verified_at"]) if found else None
-        if verif is not None and verif["confidence"] in TRUSTED and present(verif["verified_amount_usd"]):
-            amount_usd, amount_source = float(verif["verified_amount_usd"]), "verified"
         domains = Counter(r["website_domain"] for r in g if present(r["website_domain"]))
         deal_records.append({
             "deal_id": deal_id,
             "tmp_root": root,
             "tmp_names": {r["company_name_normalized"] for r in g if present(r["company_name_normalized"])},
             "tmp_domain": (domains.most_common(1) or [(None, 0)])[0][0],
-            "company_name": primary["company_name"],
-            "round_type": rnd_row["round_type_normalized"],
-            "is_extension": bool(rnd_row["is_extension"]),
-            "amount_usd": amount_usd,
-            "amount_disclosed": amount_usd is not None,
-            "amount_source": amount_source,
-            "close_date": close_date,
-            "date_source": date_source,
+            "company_name": m["company_name"],
+            "round_type": m["round_type"],
+            "is_extension": m["is_extension"],
+            "amount_usd": m["amount_usd"],
+            "amount_disclosed": m["amount_usd"] is not None,
+            "amount_source": m["amount_source"],
+            "close_date": m["close_date"],
+            "date_source": m["date_source"],
             "date_diff_days": int((max(dates) - min(dates)).days) if dates else 0,
             "amount_diff_pct": diff_pct,
             "amount_conflict": bool(len(amounts) > 1 and diff_pct is not None and diff_pct > conflict_pct),
@@ -282,8 +392,9 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
             "verification_url": verif["source_url"] if verif is not None and present(verif["source_url"]) else None,
             "verification_source": (verif["source_name"]
                                     if verif is not None and present(verif["source_name"]) else None),
-            "lead_investors": _merge_investors([r["lead_investors"] for r in g], norm),
-            "investors": _merge_investors([r["investors"] for r in g], norm),
+            "lead_investors": m["lead_investors"],
+            "investors": m["investors"],
+            "source_categories": m["source_categories"],
             "source_coverage": "+".join(sorted({r["source"] for r in g})),
             "n_source_rows": len(g),
         })

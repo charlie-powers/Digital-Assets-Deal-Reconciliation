@@ -17,7 +17,9 @@ it. Columns:
                          medium = a reputable outlet (TechCrunch, The Block, CoinDesk...)
                          low    = conflicting or unclear reports
                          not_found = searched, no credible amount
-    reason               amount_conflict | undisclosed
+                         manual = the reviewer's own correct amount (Match on the review
+                                  card); beats every other amount
+    reason               amount_conflict | undisclosed | manual
     verified_at          ISO timestamp
     note                 short free text (what the source says)
 
@@ -41,9 +43,10 @@ import pandas as pd
 
 COLUMNS = ["source_row_id", "verified_amount_usd", "source_url", "source_name", "confidence",
            "reason", "verified_at", "note"]
-CONFIDENCE = ("high", "medium", "low", "not_found")
-TRUSTED = ("high", "medium")          # confidence levels that replace the displayed amount
-REASONS = ("amount_conflict", "undisclosed")
+MANUAL = "manual"                     # reviewer typed the correct amount on the review card
+CONFIDENCE = ("high", "medium", "low", "not_found", MANUAL)
+TRUSTED = ("high", "medium")          # web confidence levels that replace the displayed amount
+REASONS = ("amount_conflict", "undisclosed", MANUAL)
 
 
 def read_csv(path: Path | None) -> pd.DataFrame:
@@ -69,12 +72,14 @@ def validate(df: pd.DataFrame) -> pd.DataFrame:
     if (df["verified_amount_usd"].astype(str).str.strip().ne("") & amt.isna()).any():
         raise ValueError("verified_amount_usd must be a number (USD) or blank")
     df["verified_amount_usd"] = amt
-    needs_url = amt.notna()
+    needs_url = amt.notna() & (df["confidence"] != MANUAL)      # a manual entry's link is optional
     url = df["source_url"].astype(str)
     if (needs_url & ~url.str.match(r"^https?://")).any():
         raise ValueError("every verified amount needs an http(s) source_url")
-    if (df["confidence"].isin(TRUSTED) & amt.isna()).any():
-        raise ValueError("high / medium confidence needs a verified_amount_usd")
+    if (df["confidence"].isin(TRUSTED + (MANUAL,)) & amt.isna()).any():
+        raise ValueError("high / medium / manual confidence needs a verified_amount_usd")
+    if (url.str.strip().ne("") & ~url.str.match(r"^https?://")).any():
+        raise ValueError("source_url must start with http:// or https://")
     df["verified_at"] = pd.to_datetime(df["verified_at"])
     for c in ("source_url", "source_name", "note"):
         df[c] = df[c].where(df[c].astype(str) != "", None)
@@ -131,3 +136,16 @@ def latest_verifications(con: duckdb.DuckDBPyConnection) -> dict[str, dict]:
     except duckdb.CatalogException:
         return {}
     return {r["source_row_id"]: r for r in df.to_dict("records")}
+
+
+def record_manual_amount(con: duckdb.DuckDBPyConnection, path: Path | None, source_row_id: str,
+                         amount_usd: float, source_url: str = "", note: str | None = None) -> None:
+    """The reviewer's correct amount from the review card: appended to the committed CSV
+    (confidence 'manual', which beats every other amount) and reloaded into the table."""
+    if not path:
+        raise ValueError("settings.yaml -> paths.amount_verifications is not set")
+    append_verifications(path, pd.DataFrame([{
+        "source_row_id": source_row_id, "verified_amount_usd": f"{float(amount_usd):.0f}",
+        "source_url": source_url or "", "source_name": "Reviewer", "confidence": MANUAL,
+        "reason": MANUAL, "note": (note or "")[:200]}]))
+    load_amount_verifications(con, path)

@@ -19,13 +19,14 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from dealrecon.clustering import preview_merged_date
+from dealrecon.clustering import preview_merge
 from dealrecon.config import load_config
 from dealrecon.db import connect, connection
 from dealrecon.pipeline import run_all
 from dealrecon.queries import (DealFilters, amount_checks, date_discrepancies, deals_table, filter_options, has_data,
                                ingest_log, pair_detail, recent_decisions, review_queue, summary_stats)
 from dealrecon.review import record_decision
+from dealrecon.verifications_file import record_manual_amount
 
 st.set_page_config(page_title="Reconciliation", page_icon=":material/join:", layout="wide")
 HIGHLIGHT = "background-color: rgba(255, 190, 0, 0.30)"
@@ -191,7 +192,12 @@ def decide(pid: str, decision: str, next_pid: str | None) -> None:
     Runs before the page re-renders, so it opens its own connection."""
     note = st.session_state.get(f"note_{pid}")
     keep_date = st.session_state.get(f"datepick_{pid}") if decision == "confirmed" else None
+    manual_m = st.session_state.get(f"amount_{pid}") if decision == "confirmed" else None
     with connection(cfg) as c:
+        if manual_m:   # saved to data/amount_verifications.csv (confidence "manual") before the merge rebuild
+            row_a = c.execute("SELECT source_row_id_a FROM match_candidates WHERE pair_id = ?", [pid]).fetchone()[0]
+            record_manual_amount(c, cfg.amount_verifications, row_a, manual_m * 1e6,
+                                 (st.session_state.get(f"amount_url_{pid}") or "").strip(), note)
         record_decision(c, cfg, pid, decision, note, rebuild=decision != "skipped", date_from_row=keep_date)
     if decision == "skipped":
         st.session_state.setdefault("skipped", set()).add(pid)
@@ -333,11 +339,25 @@ try:
                                 horizontal=True, key=f"datepick_{pid}",
                                 help="Override the date rule when you've checked the source and the other "
                                      "date is correct. Saved with the decision and re-applied on every rerun.")
-                merged_date, _src, rule = preview_merged_date(con, cfg, side_a["source_row_id"],
-                                                             side_b["source_row_id"], keep)
+                ca, cu = st.columns([1, 2])
+                manual_m = ca.number_input("Correct amount ($M)", min_value=0.0, value=None, step=0.1,
+                                           format="%.2f", key=f"amount_{pid}",
+                                           help="Optional. If filled, this amount overrides every other amount "
+                                                "for the merged deal when you press Match.")
+                cu.text_input("Source URL", key=f"amount_url_{pid}", placeholder="https://...",
+                              help="Optional link backing the correct amount (saved with it).")
+                mp = preview_merge(con, cfg, side_a["source_row_id"], side_b["source_row_id"], keep,
+                                   manual_m * 1e6 if manual_m else None)
+                rule = mp["date_rule"]
                 if keep:
                     rule = f"your override: keep {'A' if keep == side_a['source_row_id'] else 'B'}'s date"
-                st.info(f"**If merged:** close_date = **{fmt_value('close_date', merged_date)}** (rule: {rule})")
+                amt_rule = {"manual": "your correct amount" if manual_m else "earlier manual amount",
+                            "verified": "web-verified", "pitchbook": "PitchBook",
+                            "block": "Block"}.get(mp["amount_source"], "none disclosed")
+                st.info(md_safe(
+                    f"**If merged:** close_date = **{fmt_value('close_date', mp['close_date'])}** (rule: {rule}) · "
+                    f"amount = **{fmt_value('amount_usd', mp['amount_usd'])}** ({amt_rule}) · "
+                    f"name = **{mp['company_name']}** · round = **{mp['round_type']}**"))
                 st.text_input("Note (optional)", key=f"note_{pid}")
                 b1, b2, b3, _ = st.columns([1, 1, 1, 3])
                 b1.button(BTN_MATCH, type="primary", use_container_width=True,

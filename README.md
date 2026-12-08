@@ -330,11 +330,24 @@ shown on the review card.
 - **Deals:** union-find over `confirmed` and `auto_merged` pairs. A reviewer's "Not a match" is a
   hard cannot-link, even through a chain of other matches. Auto-merges are also blocked from mixing
   different known round types in one deal.
-- **Merged values** come from the first source in `settings.yaml → merge.source_priority`
-  (default PitchBook, then Block). The close date follows the order under *Merged deal values*
-  (override, PitchBook Deal Date, earliest announce date). If the dates disagree, all of them stay
-  in `deal_sources`, `deals.date_source` says which rule was used, and `deals.date_diff_days`
-  holds the gap.
+- **Merged values** are picked by one function, `clustering.merge_fields()`, used for every merge:
+  auto-merges, your manual matches, and the review card's "If merged" preview.
+
+  | Field | Rule |
+  |---|---|
+  | Amount | your correct amount from the review card (`amount_verifications`, confidence `manual`) > web-verified high/medium > PitchBook > Block. `deals.amount_source` = manual / verified / pitchbook / block. Low-confidence lookups are never used. |
+  | Company name | the PitchBook name if the deal has a PitchBook row, else the longest name that is not truncated (`...`) |
+  | Round | the most specific: a known stage (pre-seed … series G+) > other labels (token sale…) > strategic > unknown/blank; ties follow source priority |
+  | Date | your date override, else PitchBook close date, else the earliest announce date (see *Merged deal values*) |
+  | Lead / other investors | union of all rows, de-duplicated on the normalized investor name |
+  | Categories | every source's own category, unmerged: `deals.source_categories` (e.g. `pitchbook: Fintech \| block: DeFi`) |
+
+  Each source row keeps its own values in `deal_sources`; `deals.date_diff_days` and
+  `amount_diff_pct` show the disagreement.
+- **Correct amount on the review card:** fill **Correct amount ($M)** (and optionally **Source URL**)
+  before pressing Match. The amount is appended to `data/amount_verifications.csv` as a `manual`
+  entry (committed; row id + amount + link, nothing else) and overrides every other amount for
+  that deal, on every rerun.
 - **Companies:** one per website domain. A deal with no domain joins the domain company with the
   same normalized name if exactly one exists; otherwise deals are grouped by normalized name.
 - **Stable IDs:**
