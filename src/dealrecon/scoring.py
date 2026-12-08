@@ -198,19 +198,27 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     ambiguous = np.zeros(len(out), dtype=bool)
     bcfg = mcfg.get("broad_auto_merge") or {}
     if bcfg.get("enabled"):
-        eligible, compat_rel = _broad_eligible(out, rel_base, gap, dom_eq.to_numpy(), has_dom.to_numpy(),
-                                               name_sim, bcfg)
+        eligible, compat_rel, wc_review = _broad_eligible(out, rel_base, gap, dom_eq.to_numpy(),
+                                                          has_dom.to_numpy(), name_sim, bcfg)
         if bcfg.get("one_to_one", True):
             ambiguous = eligible & ~auto_ok.to_numpy() & _has_rival(out, eligible | auto_ok.to_numpy())
         broad = eligible & ~ambiguous & ~auto_ok.to_numpy()
         out["broad_eligible"] = eligible
         out["broad_rule"] = broad
         # compatible under this rule -> not a round conflict any more
-        rel = np.where(eligible & (rel == "conflict"), compat_rel, rel)
+        rel = np.where((eligible | wc_review) & (rel == "conflict"), compat_rel, rel)
         out["round_relation"] = rel
         is_conflict = rel == "conflict"
         auto_ok = auto_ok | broad
-        review_ok = review_ok | (ambiguous & ~auto_ok.to_numpy())   # ambiguous -> review, never rejected
+        # ambiguous, or strategic/token sale without close disclosed amounts -> review, never rejected
+        review_ok = review_ok | ((ambiguous | wc_review) & ~auto_ok.to_numpy())
+
+    # Tag each auto-merge with the rule (and rule version) that made it, so one rule's
+    # merges can be undone later (matching.yaml -> undo_rule_tags).
+    versions = mcfg.get("rule_versions") or {}
+    auto_np = np.asarray(auto_ok, dtype=bool)
+    rule = np.select([exact, broad, relaxed, auto_np], ["exact_duplicate", "broad", "relaxed", "strict"], default="")
+    out["auto_rule"] = [f"{r}-{versions.get(r, 'v1')}" if r and a else None for r, a in zip(rule, auto_np)]
 
     status = np.select([is_conflict, too_far, auto_ok, review_ok],
                        ["rejected", "rejected", "auto_merged", "needs_review"], default="rejected")
@@ -243,11 +251,18 @@ def _broad_eligible(out: pd.DataFrame, rel_base: np.ndarray, gap: pd.Series, dom
     within = np.where(same, gap_v <= float(bcfg.get("max_date_gap_days", 120)), gap_v <= loose_gap)
     compat_rel = np.where(adj, "adjacent", np.where(wc, "wildcard", "same"))
     ok = same_company & compatible & within
+    diff = out["amount_diff_pct"].to_numpy(dtype=float, na_value=np.nan)
     limit = bcfg.get("max_amount_diff_pct_both_disclosed")
-    if limit is not None:   # e.g. one source listing two different amounts = probably two raises
-        diff = out["amount_diff_pct"].to_numpy(dtype=float, na_value=np.nan) if "amount_diff_pct" in out             else np.full(len(out), np.nan)
+    if limit is not None:   # optional: two different disclosed amounts -> not this rule
         ok &= ~(diff > float(limit))
-    return ok, compat_rel
+    # Strategic / Token Sale vs a stage: only with BOTH amounts disclosed and close; else review.
+    wc_limit = wild.get("max_amount_diff_pct")
+    wc_review = np.zeros(len(out), dtype=bool)
+    if wc_limit is not None:
+        wc_amount_ok = diff <= float(wc_limit)          # NaN (undisclosed) -> False
+        wc_review = ok & wc & ~same & ~wc_amount_ok
+        ok &= ~wc_review
+    return ok, compat_rel, wc_review
 
 
 def _row_ids(out: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
@@ -279,7 +294,23 @@ def enforce_one_to_one(scored: pd.DataFrame) -> pd.DataFrame:
         scored = scored.copy()
         scored.loc[demote, ["algo_status", "status"]] = "needs_review"
         scored.loc[demote, "broad_rule"] = False
+        scored.loc[demote, "auto_rule"] = None
         scored.loc[demote, "reason"] = AMBIGUOUS_REASON
+    return scored
+
+
+def undo_rule_tags(scored: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
+    """matching.yaml -> undo_rule_tags: [broad-v1, ...] sends every auto-merge made by
+    those rule versions back to review (manual decisions still apply afterwards)."""
+    tags = set(mcfg.get("undo_rule_tags") or [])
+    if not tags or "auto_rule" not in scored:
+        return scored
+    hit = scored["auto_rule"].isin(tags).to_numpy()
+    if hit.any():
+        scored = scored.copy()
+        scored.loc[hit, "reason"] = "auto-merge undone (" + scored.loc[hit, "auto_rule"] + " is in undo_rule_tags)"
+        scored.loc[hit, ["algo_status", "status"]] = "needs_review"
+        scored.loc[hit, "auto_rule"] = None
     return scored
 
 

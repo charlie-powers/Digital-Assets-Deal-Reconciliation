@@ -85,6 +85,7 @@ def raw_cfg(tmp_path):
     _block_csv(raw / "companies-and-deals (1).csv")
     _pitchbook_xlsx(raw / "PitchBook_Search_Result_Columns_test.xlsx")
     cfg = load_config(data_source="raw")
+    cfg.matching["broad_auto_merge"] = {**cfg.matching["broad_auto_merge"], "enabled": False}   # base rules
     return replace(cfg, raw_dir=raw, parquet_dir=tmp_path / "parquet", database=tmp_path / "t.duckdb",
                    review_decisions=tmp_path / "review_decisions.csv")
 

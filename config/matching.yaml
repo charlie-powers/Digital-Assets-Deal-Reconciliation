@@ -105,7 +105,7 @@ round_wildcards: {}
 # Never: two different known stages (seed vs series A), or an extension/tranche.
 # one_to_one: if a row has more than one such candidate, all of them go to review.
 broad_auto_merge:
-  enabled: false
+  enabled: true    # approved 2026-12-08 after backtest (0 wrong merges)
   max_date_gap_days: 120              # same normalized round on both sides
   loose_round_max_date_gap_days: 30   # unknown / adjacent / wildcard rounds
   name_similarity_min_without_domain: 95
@@ -115,6 +115,8 @@ broad_auto_merge:
   wildcards:
     labels: [strategic, token sale]
     compatible_with: [pre-seed, seed, series A, series B, series C, series D, series E, series F, series G+]
+    # auto-merge only when BOTH amounts are disclosed and within this %; otherwise review
+    max_amount_diff_pct: 15
 
 # Merged deals whose source amounts differ by more than this (%) get
 # deals.amount_conflict = true (candidates for amount verification).
@@ -148,3 +150,9 @@ pass_overrides:
     round_wildcards:
       labels: [strategic, token sale]
       compatible_with: [pre-seed, seed, series A, series B, series C, series D, series E, series F, series G+]
+
+# Every auto-merge is tagged <rule>-<version> in match_candidates.auto_rule. Bump a version
+# when a rule changes. To undo one batch, list its tag here and rerun: those pairs go back
+# to review (e.g. undo_rule_tags: [broad-v1]).
+rule_versions: {strict: v1, relaxed: v1, exact_duplicate: v1, broad: v1}
+undo_rule_tags: []

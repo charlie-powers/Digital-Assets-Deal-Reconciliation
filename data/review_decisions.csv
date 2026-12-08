@@ -38,3 +38,5 @@ block:h41bbba945727afb2,pitchbook:165238-75T,confirmed,2026-12-07T15:02:53.35657
 block:h41bbba945727afb2,pitchbook:165238-75T,reset,2026-12-07T15:03:13.496042,undo from Decisions tab,
 block:h41bbba945727afb2,pitchbook:165238-75T,confirmed,2026-12-07T15:05:15.445802,7M is correct and the december date is the right one,
 block:hbe6a25d3b1f9b31d,pitchbook:195951-88T,confirmed,2026-12-07T15:06:28.310198,the block data is the right one,
+block:h59629fc8126f5aba,block:hd17c995f61104550,rejected,2026-12-08T11:31:51.410658,split: $2M seed and $3M strategic are separate rounds (company press release),
+block:h59629fc8126f5aba-dup2,block:hd17c995f61104550,rejected,2026-12-08T11:31:51.419902,split: $2M seed and $3M strategic are separate rounds (company press release),

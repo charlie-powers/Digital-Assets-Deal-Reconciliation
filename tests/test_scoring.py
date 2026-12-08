@@ -3,7 +3,7 @@
 import pandas as pd
 
 from dealrecon.config import deep_merge
-from dealrecon.scoring import enforce_one_to_one, score_pairs
+from dealrecon.scoring import enforce_one_to_one, score_pairs, undo_rule_tags
 
 FOO = {"name": "Foo Labs", "domain": "foo.xyz", "investors": "Halcyon Ventures"}
 
@@ -232,8 +232,9 @@ def broad_status(cfg, make_pair, match_pass, a, b):
     return out.iloc[0]["status"], out.iloc[0]
 
 
-def test_broad_rule_is_off_by_default(cfg):
-    assert not (cfg.matching.get("broad_auto_merge") or {}).get("enabled")
+def test_broad_rule_is_switched_on():
+    from dealrecon.config import load_config
+    assert (load_config().matching.get("broad_auto_merge") or {}).get("enabled")
 
 
 def test_broad_same_round_within_120_days_merges_despite_amounts(cfg, make_pair):
@@ -242,7 +243,8 @@ def test_broad_same_round_within_120_days_merges_despite_amounts(cfg, make_pair)
     st, row = broad_status(cfg, make_pair, "cross_source", a, b)
     assert st == "auto_merged", row["reason"]
     assert "broad auto-merge" in row["reason"] and "amount conflict" in row["reason"]
-    assert pass_status(cfg, make_pair, "cross_source", a, b)[0] != "auto_merged"   # rule off -> no
+    off = deep_merge(cfg.matching_for_pass("cross_source"), {"broad_auto_merge": {"enabled": False}})
+    assert score_pairs(make_pair(a, b), off).iloc[0]["status"] != "auto_merged"    # rule off -> no
 
 
 def test_broad_never_merges_two_different_known_stages(cfg, make_pair):
@@ -306,3 +308,43 @@ def test_one_to_one_also_checks_across_passes(cfg, make_pair):
                         score_pairs(cross, broad_cfg(cfg, "cross_source"))], ignore_index=True)
     assert set(scored["status"]) == {"auto_merged"}            # each pass alone sees no rival
     assert set(enforce_one_to_one(scored)["status"]) == {"needs_review"}
+
+
+def test_broad_strategic_vs_stage_needs_close_disclosed_amounts(cfg, make_pair):
+    a = {**FOO, "round": "Strategic", "date": "2021-03-01", "amount": 5_000_000}
+    for match_pass in ("cross_source", "within_source"):
+        close = {**FOO, "round": "Series A", "date": "2021-03-10", "amount": 5_500_000}       # 9% apart
+        assert broad_status(cfg, make_pair, match_pass, a, close)[0] == "auto_merged", match_pass
+        for b in ({**close, "amount": 9_000_000}, {**close, "amount": float("nan")}):       # 44% / undisclosed
+            st, row = broad_status(cfg, make_pair, match_pass, a, b)
+            assert st == "needs_review", (match_pass, b["amount"], row["reason"])
+            assert "strategic / token sale" in row["reason"]
+
+
+def test_every_auto_merge_is_tagged_with_its_rule_version(cfg, make_pair):
+    m = broad_cfg(cfg, "cross_source")
+    strict = score_pairs(make_pair({**FOO, "round": "Seed", "date": "2021-03-01", "amount": 4_000_000},
+                                   {**FOO, "round": "Seed", "date": "2021-03-05", "amount": 4_000_000}), m)
+    assert strict.iloc[0]["auto_rule"] == "strict-v1"
+    broad = score_pairs(make_pair({**FOO, "round": "Seed", "date": "2021-03-01", "amount": 4_000_000},
+                                  {**FOO, "round": "Seed", "date": "2021-05-01", "amount": 9_000_000}), m)
+    assert broad.iloc[0]["status"] == "auto_merged" and broad.iloc[0]["auto_rule"] == "broad-v1"
+    m2 = deep_merge(m, {"rule_versions": {"broad": "v2"}})
+    assert score_pairs(make_pair({**FOO, "round": "Seed", "date": "2021-03-01", "amount": 4_000_000},
+                                 {**FOO, "round": "Seed", "date": "2021-05-01", "amount": 9_000_000}),
+                       m2).iloc[0]["auto_rule"] == "broad-v2"
+    rejected = score_pairs(make_pair({**FOO, "round": "Seed"}, {**FOO, "round": "Series A"}), m)
+    assert rejected.iloc[0]["auto_rule"] is None
+
+
+def test_undo_rule_tags_sends_that_batch_back_to_review(cfg, make_pair):
+    m = broad_cfg(cfg, "cross_source")
+    df = pd.concat([make_pair({**FOO, "round": "Seed", "date": "2021-03-01", "amount": 4_000_000},
+                              {**FOO, "round": "Seed", "date": "2021-03-05", "amount": 4_000_000}),
+                    make_pair({**FOO, "round": "Series B", "date": "2021-03-01", "amount": 4_000_000},
+                              {**FOO, "round": "Series B", "date": "2021-05-01", "amount": 9_000_000})],
+                   ignore_index=True)
+    df["id_a"], df["id_b"] = ["a1", "a2"], ["b1", "b2"]
+    out = undo_rule_tags(score_pairs(df, m), {"undo_rule_tags": ["broad-v1"]})
+    assert list(out["status"]) == ["auto_merged", "needs_review"]
+    assert "undone" in out.iloc[1]["reason"]

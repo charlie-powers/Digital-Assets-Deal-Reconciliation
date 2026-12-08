@@ -22,7 +22,12 @@ from dealrecon.normalize import Normalizer
 
 @pytest.fixture(scope="session")
 def cfg():
-    return load_config(data_source="sample")
+    """Base matching rules. The broad auto-merge rule (switched on in matching.yaml) is
+    turned off here so each base rule is tested on its own; the broad-rule tests in
+    test_scoring.py switch it back on explicitly."""
+    c = load_config(data_source="sample")
+    c.matching["broad_auto_merge"] = {**(c.matching.get("broad_auto_merge") or {}), "enabled": False}
+    return c
 
 
 @pytest.fixture(scope="session")
