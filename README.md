@@ -195,6 +195,7 @@ data/sample/     synthetic exports + answer_key.csv   (committed)
 data/review_decisions.csv  manual review decisions, ids only (committed)
 data/amount_verifications.csv  web-verified amounts: row id + public source (committed)
 data/review_flags.csv      pairs flagged for review (ids, label, public link) (committed)
+data/ai_prereview.csv      AI pre-review recommendations (ids, public link, own figures) (committed)
 data/raw/        real exports                         (git-ignored)
 data/parquet/    Parquet copies made on ingest        (git-ignored)
 data/reconciliation.duckdb                            (git-ignored)
@@ -519,6 +520,38 @@ Skips aren't exported because they don't change results.
   domain, round or close date, the row gets a new id and its pairs come back for review.
   Rows that share all four fields are told apart with a `-dup2` suffix, assigned by amount and
   raw text rather than file order.
+
+---
+
+## AI pre-review and the proposed auto-reject rule
+
+**Priority: no duplicates.** A wrong "not a match" leaves one round in the data twice, so anything
+automatic that says *not a match* is conservative, and pairs stay in review when unsure.
+
+**Within-source auto-reject (proposed, off):** `matching.yaml → within_source_auto_reject`
+(`enabled: false`). When switched on, a within-source pair still in review is called two separate
+deals only if **all** hold: different source ids (ignoring `-dupN` copies of one row), match dates
+more than `min_days_apart` (60) apart, both amounts disclosed and differing by more than
+`min_amount_diff_pct` (15%), and the pair is not flagged. Such pairs get `auto_rule =
+within_reject-v1`; `undo_rule_tags: [within_reject-v1]` sends them back to review.
+
+**AI pre-review:** `data/ai_prereview.csv` (committed; `src/dealrecon/prereview_file.py`) holds a
+web-research recommendation per queued pair: `Y` / `N` / `unsure`, confidence (high / medium /
+low), suggested corrections for row A / B (amount, date, round), one public source link and a
+one-line rationale. Credible sources only (company announcements, reputable news, SEC filings);
+a row citing a deal database (PitchBook, The Block, Crunchbase, Dealroom...) or no source at all
+is stored as `unsure` / `low`.
+- **Review card:** a banner shows the recommendation, and the suggested corrections are pre-filled
+  in the *Correct row A / B* boxes (once; your edits win). **Nothing is saved until you press
+  Match or Not a match.**
+- **AI pre-review tab:** counts by recommendation, and the high-confidence **Match**
+  recommendations with checkboxes and **Accept selected** (= Match with the suggested
+  corrections, logged like any decision and undoable from *Decisions*). Bulk *Not a match* is
+  never offered.
+- **Running batches:** `python scripts/prereview.py todo --limit 60 --out <path outside the repo>`
+  lists the next queued pairs, largest deals first (skipping pairs the proposed auto-reject
+  rule would remove); research them; then `python scripts/prereview.py add results.csv` and
+  commit `data/ai_prereview.csv`. `status` prints progress.
 
 ---
 
