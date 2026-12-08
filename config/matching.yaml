@@ -151,8 +151,14 @@ pass_overrides:
       labels: [strategic, token sale]
       compatible_with: [pre-seed, seed, series A, series B, series C, series D, series E, series F, series G+]
 
+# Guardrails applied to EVERY auto-merge rule; a pair they stop goes to review.
+auto_merge_guards:
+  max_amount_ratio: 2                    # both amounts disclosed and larger > 2x smaller
+  strategic_vs_strategic_max_days: 14    # Strategic vs Strategic only within 14 days
+
 # Every auto-merge is tagged <rule>-<version> in match_candidates.auto_rule. Bump a version
 # when a rule changes. To undo one batch, list its tag here and rerun: those pairs go back
 # to review (e.g. undo_rule_tags: [broad-v1]).
-rule_versions: {strict: v1, relaxed: v1, exact_duplicate: v1, broad: v1}
+# v2 (2026-12-08): auto_merge_guards added to strict / relaxed / broad.
+rule_versions: {strict: v2, relaxed: v2, exact_duplicate: v1, broad: v2}
 undo_rule_tags: []

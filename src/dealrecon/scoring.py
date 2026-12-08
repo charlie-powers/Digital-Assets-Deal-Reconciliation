@@ -213,6 +213,32 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
         # ambiguous, or strategic/token sale without close disclosed amounts -> review, never rejected
         review_ok = review_ok | ((ambiguous | wc_review) & ~auto_ok.to_numpy())
 
+    # Guardrails over EVERY auto-merge rule (matching.yaml -> auto_merge_guards):
+    #  * both amounts disclosed and the larger > N x the smaller -> review
+    #  * Strategic vs Strategic more than M days apart -> review
+    guards = mcfg.get("auto_merge_guards") or {}
+    auto_np = np.asarray(auto_ok, dtype=bool)
+    amt_a = out["amount_usd_a"].to_numpy(dtype=float, na_value=np.nan)
+    amt_b = out["amount_usd_b"].to_numpy(dtype=float, na_value=np.nan)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = np.fmax(amt_a, amt_b) / np.fmin(amt_a, amt_b)
+    cap = guards.get("max_amount_ratio")
+    too_big = auto_np & (ratio > float(cap)) if cap is not None else np.zeros(len(out), dtype=bool)
+    strat_days = guards.get("strategic_vs_strategic_max_days")
+    both_strat = ((out["round_type_normalized_a"] == "strategic") & (out["round_type_normalized_b"] == "strategic")).to_numpy()
+    gap_v = gap.to_numpy(dtype=float, na_value=np.inf)
+    strat_far = (auto_np & both_strat & (gap_v > float(strat_days)) if strat_days is not None
+                 else np.zeros(len(out), dtype=bool))
+    guarded = too_big | strat_far
+    if guarded.any():
+        auto_ok = auto_np & ~guarded
+        review_ok = np.asarray(review_ok, dtype=bool) | (guarded & ~np.asarray(review_far, dtype=bool))
+        broad = broad & ~guarded
+        exact = exact & ~guarded
+        relaxed = np.asarray(relaxed, dtype=bool) & ~guarded
+        if "broad_rule" in out:
+            out["broad_rule"] = broad
+
     # Tag each auto-merge with the rule (and rule version) that made it, so one rule's
     # merges can be undone later (matching.yaml -> undo_rule_tags).
     versions = mcfg.get("rule_versions") or {}
@@ -224,8 +250,16 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
                        ["rejected", "rejected", "auto_merged", "needs_review"], default="rejected")
     out["algo_status"] = status
     out["status"] = status
-    out["reason"] = _reasons(out, status, rel, too_far, dom_conflict.to_numpy(), same_company.to_numpy(),
+    reasons = _reasons(out, status, rel, too_far, dom_conflict.to_numpy(), same_company.to_numpy(),
                              plausible.to_numpy(), mcfg, relaxed, review_far, adj_fail, exact, broad, ambiguous)
+    for k in np.flatnonzero(guarded & (status == "needs_review")):
+        if too_big[k]:
+            reasons[k] = (f"amounts differ more than {cap:g}x (${amt_a[k] / 1e6:,.2f}M vs ${amt_b[k] / 1e6:,.2f}M) "
+                          "- would have auto-merged; review")
+        else:
+            reasons[k] = (f"strategic vs strategic {int(gap_v[k])} days apart (> {strat_days}) "
+                          "- would have auto-merged; review")
+    out["reason"] = reasons
     return out
 
 

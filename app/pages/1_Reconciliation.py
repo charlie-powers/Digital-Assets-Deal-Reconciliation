@@ -293,12 +293,13 @@ try:
                 st.rerun()
         else:
             ids = pending["pair_id"].tolist()
-            labels = {r.pair_id: f"{r.company_a} ({r.source_a}, {r.round_a or 'no round'})  vs  "
+            labels = {r.pair_id: ("⚑ " if r.review_flag else "") +
+                                 f"{r.company_a} ({r.source_a}, {r.round_a or 'no round'})  vs  "
                                  f"{r.company_b} ({r.source_b}, {r.round_b or 'no round'})  ·  score {r.total_score:.2f}"
                       for r in pending.itertuples(index=False)}
             if st.session_state.get("review_pick") not in labels:
                 st.session_state["review_pick"] = ids[0]   # start (or restart) at the highest score
-            pid = st.selectbox("Pair (sorted by score, highest first)", ids, format_func=labels.get,
+            pid = st.selectbox("Pair (flagged first, then by score)", ids, format_func=labels.get,
                                key="review_pick")
             pos = ids.index(pid)
             # After a decision, move to the pair that followed this one.
@@ -307,6 +308,12 @@ try:
                        "(click the page background first if a text box has focus)")
             detail = pair_detail(con, pid, LINK_COLUMNS)
             if detail:
+                flag = detail[0].get("review_flag")
+                if isinstance(flag, str) and flag:
+                    url = detail[0].get("review_flag_url")
+                    link = f" · [source]({url})" if isinstance(url, str) and url else ""
+                    st.warning(f"**{flag.capitalize()}:** {detail[0].get('review_flag_note') or ''}{link}",
+                               icon=":material/flag:")
                 render_card(*detail)
                 _, side_a, side_b = detail
 

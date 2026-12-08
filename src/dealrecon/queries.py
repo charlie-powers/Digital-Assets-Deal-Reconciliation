@@ -148,7 +148,7 @@ def date_discrepancies(con: duckdb.DuckDBPyConnection, f: DealFilters) -> pd.Dat
 
 
 def review_queue(con: duckdb.DuckDBPyConnection, f: DealFilters) -> pd.DataFrame:
-    """Pairs waiting for review, highest score first. Filters match if either side matches."""
+    """Pairs waiting for review: flagged pairs first, then highest score. Filters match if either side matches."""
     clauses, params = ["m.status = 'needs_review'"], []
     if f.year_min is not None:
         clauses.append("greatest(a.match_year, b.match_year) >= ?"); params.append(f.year_min)
@@ -162,7 +162,7 @@ def review_queue(con: duckdb.DuckDBPyConnection, f: DealFilters) -> pd.DataFrame
     if f.amount_max_usd is not None:
         clauses.append("least(a.amount_usd, b.amount_usd) <= ?"); params.append(f.amount_max_usd)
     return con.execute(f"""
-        SELECT m.pair_id, m.match_pass, m.total_score, m.reason,
+        SELECT m.pair_id, m.match_pass, m.total_score, m.reason, m.review_flag, m.review_flag_url,
                a.company_name AS company_a, a.source AS source_a, a.round_type AS round_a,
                b.company_name AS company_b, b.source AS source_b, b.round_type AS round_b,
                m.date_gap_days, round(m.amount_diff_pct, 1) AS amount_diff_pct
@@ -170,7 +170,7 @@ def review_queue(con: duckdb.DuckDBPyConnection, f: DealFilters) -> pd.DataFrame
         JOIN normalized_deals a ON a.source_row_id = m.source_row_id_a
         JOIN normalized_deals b ON b.source_row_id = m.source_row_id_b
         WHERE {' AND '.join(clauses)}
-        ORDER BY m.total_score DESC, m.pair_id
+        ORDER BY (m.review_flag IS NOT NULL) DESC, m.total_score DESC, m.pair_id
     """, params).df()
 
 

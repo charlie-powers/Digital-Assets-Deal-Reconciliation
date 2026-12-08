@@ -36,6 +36,9 @@ paths:
   # Web-verified deal amounts (COMMITTED). Opaque row id + public web source only.
   # Reloaded into the amount_verifications table whenever the database is opened.
   amount_verifications: data/amount_verifications.csv
+  # Pairs flagged for a second look (e.g. by an amount lookup): shown first in the review
+  # queue with a label and source link. Ids + public link only (COMMITTED).
+  review_flags: data/review_flags.csv
 
 ingest:
   # Deals below this size (USD) are excluded from matching. Rows are still kept in

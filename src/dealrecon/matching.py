@@ -23,6 +23,7 @@ import pandas as pd
 from dealrecon.blocking import generate_candidates
 from dealrecon.config import AppConfig
 from dealrecon.db import replace_table
+from dealrecon.flags_file import apply_flags, read_flags
 from dealrecon.scoring import enforce_one_to_one, score_pairs, undo_rule_tags
 
 log = logging.getLogger(__name__)
@@ -34,7 +35,8 @@ MATCH_CANDIDATE_COLS = [
     "pair_id", "source_row_id_a", "source_row_id_b", "source_a", "source_b", "match_pass", "block_keys",
     "score_domain", "score_name", "score_round", "score_date", "score_amount", "score_investors",
     "total_score", "date_gap_days", "amount_diff_pct", "round_relation", "same_company",
-    "algo_status", "status", "decided_by", "reason", "auto_rule", "scored_at",
+    "algo_status", "status", "decided_by", "reason", "auto_rule",
+    "review_flag", "review_flag_url", "review_flag_note", "scored_at",
 ]
 
 
@@ -109,6 +111,7 @@ def run_matching(con: duckdb.DuckDBPyConnection, cfg: AppConfig,
             parts.append(score_pairs(sub, cfg.matching_for_pass(match_pass)))
     scored = pd.concat(parts, ignore_index=True) if parts else score_pairs(pairs, cfg.matching)
     scored = undo_rule_tags(enforce_one_to_one(scored), cfg.matching)
+    scored = apply_flags(scored, read_flags(getattr(cfg, "review_flags", None)))
 
     progress(0.75, "Applying manual review decisions")
     scored, n_manual = apply_manual_decisions(con, scored, cfg)

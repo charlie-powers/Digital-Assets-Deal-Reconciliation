@@ -263,7 +263,7 @@ def test_broad_extension_stays_in_review(cfg, make_pair):
 
 def test_broad_loose_rounds_only_within_30_days(cfg, make_pair):
     a = {**FOO, "round": "Seed", "date": "2021-03-01", "amount": 4_000_000}
-    near = {**FOO, "round": "", "date": "2021-03-20", "amount": 9_000_000}
+    near = {**FOO, "round": "", "date": "2021-03-20", "amount": 7_000_000}
     far = {**FOO, "round": "", "date": "2021-05-10", "amount": 4_000_000}     # 70 days
     assert broad_status(cfg, make_pair, "cross_source", a, near)[0] == "auto_merged"
     assert broad_status(cfg, make_pair, "cross_source", a, far)[0] != "auto_merged"
@@ -315,7 +315,7 @@ def test_broad_strategic_vs_stage_needs_close_disclosed_amounts(cfg, make_pair):
     for match_pass in ("cross_source", "within_source"):
         close = {**FOO, "round": "Series A", "date": "2021-03-10", "amount": 5_500_000}       # 9% apart
         assert broad_status(cfg, make_pair, match_pass, a, close)[0] == "auto_merged", match_pass
-        for b in ({**close, "amount": 9_000_000}, {**close, "amount": float("nan")}):       # 44% / undisclosed
+        for b in ({**close, "amount": 7_000_000}, {**close, "amount": float("nan")}):       # 44% / undisclosed
             st, row = broad_status(cfg, make_pair, match_pass, a, b)
             assert st == "needs_review", (match_pass, b["amount"], row["reason"])
             assert "strategic / token sale" in row["reason"]
@@ -325,14 +325,14 @@ def test_every_auto_merge_is_tagged_with_its_rule_version(cfg, make_pair):
     m = broad_cfg(cfg, "cross_source")
     strict = score_pairs(make_pair({**FOO, "round": "Seed", "date": "2021-03-01", "amount": 4_000_000},
                                    {**FOO, "round": "Seed", "date": "2021-03-05", "amount": 4_000_000}), m)
-    assert strict.iloc[0]["auto_rule"] == "strict-v1"
+    assert strict.iloc[0]["auto_rule"] == "strict-v2"
     broad = score_pairs(make_pair({**FOO, "round": "Seed", "date": "2021-03-01", "amount": 4_000_000},
-                                  {**FOO, "round": "Seed", "date": "2021-05-01", "amount": 9_000_000}), m)
-    assert broad.iloc[0]["status"] == "auto_merged" and broad.iloc[0]["auto_rule"] == "broad-v1"
-    m2 = deep_merge(m, {"rule_versions": {"broad": "v2"}})
+                                  {**FOO, "round": "Seed", "date": "2021-05-01", "amount": 7_000_000}), m)
+    assert broad.iloc[0]["status"] == "auto_merged" and broad.iloc[0]["auto_rule"] == "broad-v2"
+    m2 = deep_merge(m, {"rule_versions": {"broad": "v3"}})
     assert score_pairs(make_pair({**FOO, "round": "Seed", "date": "2021-03-01", "amount": 4_000_000},
-                                 {**FOO, "round": "Seed", "date": "2021-05-01", "amount": 9_000_000}),
-                       m2).iloc[0]["auto_rule"] == "broad-v2"
+                                 {**FOO, "round": "Seed", "date": "2021-05-01", "amount": 7_000_000}),
+                       m2).iloc[0]["auto_rule"] == "broad-v3"
     rejected = score_pairs(make_pair({**FOO, "round": "Seed"}, {**FOO, "round": "Series A"}), m)
     assert rejected.iloc[0]["auto_rule"] is None
 
@@ -342,9 +342,28 @@ def test_undo_rule_tags_sends_that_batch_back_to_review(cfg, make_pair):
     df = pd.concat([make_pair({**FOO, "round": "Seed", "date": "2021-03-01", "amount": 4_000_000},
                               {**FOO, "round": "Seed", "date": "2021-03-05", "amount": 4_000_000}),
                     make_pair({**FOO, "round": "Series B", "date": "2021-03-01", "amount": 4_000_000},
-                              {**FOO, "round": "Series B", "date": "2021-05-01", "amount": 9_000_000})],
+                              {**FOO, "round": "Series B", "date": "2021-05-01", "amount": 7_000_000})],
                    ignore_index=True)
     df["id_a"], df["id_b"] = ["a1", "a2"], ["b1", "b2"]
-    out = undo_rule_tags(score_pairs(df, m), {"undo_rule_tags": ["broad-v1"]})
+    out = undo_rule_tags(score_pairs(df, m), {"undo_rule_tags": ["broad-v2"]})
     assert list(out["status"]) == ["auto_merged", "needs_review"]
     assert "undone" in out.iloc[1]["reason"]
+
+
+def test_guard_amounts_more_than_2x_go_to_review_for_every_rule(cfg, make_pair):
+    m = broad_cfg(cfg, "cross_source")
+    a = {**FOO, "round": "Seed", "date": "2021-03-01", "amount": 2_000_000}
+    for b in ({**a, "date": "2021-03-05", "amount": 4_500_000},          # broad
+              {**a, "round": "", "date": "2021-03-05", "amount": 4_500_000}):   # loose round
+        out = score_pairs(make_pair(a, b), m).iloc[0]
+        assert out["status"] == "needs_review" and "more than 2x" in out["reason"], out["reason"]
+    ok = score_pairs(make_pair(a, {**a, "date": "2021-03-05", "amount": 3_900_000}), m).iloc[0]
+    assert ok["status"] == "auto_merged"                                   # 1.95x: allowed
+
+
+def test_guard_strategic_vs_strategic_only_within_14_days(cfg, make_pair):
+    m = broad_cfg(cfg, "cross_source")
+    a = {**FOO, "round": "Strategic", "date": "2021-03-01", "amount": 5_000_000}
+    assert score_pairs(make_pair(a, {**a, "date": "2021-03-12"}), m).iloc[0]["status"] == "auto_merged"
+    out = score_pairs(make_pair(a, {**a, "date": "2021-03-25"}), m).iloc[0]                 # 24 days
+    assert out["status"] == "needs_review" and "strategic vs strategic" in out["reason"]
