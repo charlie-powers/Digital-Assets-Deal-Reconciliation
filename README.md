@@ -523,17 +523,25 @@ Skips aren't exported because they don't change results.
 
 ---
 
-## AI pre-review and the proposed auto-reject rule
+## AI pre-review and the within-source auto-reject rule
 
 **Priority: no duplicates.** A wrong "not a match" leaves one round in the data twice, so anything
 automatic that says *not a match* is conservative, and pairs stay in review when unsure.
 
-**Within-source auto-reject (proposed, off):** `matching.yaml → within_source_auto_reject`
-(`enabled: false`). When switched on, a within-source pair still in review is called two separate
-deals only if **all** hold: different source ids (ignoring `-dupN` copies of one row), match dates
-more than `min_days_apart` (60) apart, both amounts disclosed and differing by more than
-`min_amount_diff_pct` (15%), and the pair is not flagged. Such pairs get `auto_rule =
-within_reject-v1`; `undo_rule_tags: [within_reject-v1]` sends them back to review.
+**Within-source auto-reject (on):** `matching.yaml → within_source_auto_reject`
+(`enabled: true`). A within-source pair still in review is called two separate deals only if
+**all** hold: different source ids (ignoring `-dupN` copies of one row), match dates more than
+`min_days_apart` (60) apart, both amounts disclosed and differing by more than
+`min_amount_diff_pct` (15%), the pair is not flagged, and - stricter option - if both rows have the
+same normalized round (blank counts as the same), they are more than `same_round_min_days` (180)
+apart. Such pairs get `auto_rule = within_reject-v1`; `undo_rule_tags: [within_reject-v1]` sends
+them back to review.
+- **Never splits a merge:** an already auto-merged pair that meets the conditions is not rejected;
+  it goes to the review queue instead (reason "... review instead of splitting").
+
+**Tranches are one deal:** tranches or closes of one announced round (e.g. a $400M first close and
+a $350M extension announced as one $750M Series B) are a **Match**, and the merged amount is set to
+the announced total (as a row correction on both rows).
 
 **AI pre-review:** `data/ai_prereview.csv` (committed; `src/dealrecon/prereview_file.py`) holds a
 web-research recommendation per queued pair: `Y` / `N` / `unsure`, confidence (high / medium /
@@ -549,8 +557,8 @@ is stored as `unsure` / `low`.
   corrections, logged like any decision and undoable from *Decisions*). Bulk *Not a match* is
   never offered.
 - **Running batches:** `python scripts/prereview.py todo --limit 60 --out <path outside the repo>`
-  lists the next queued pairs, largest deals first (skipping pairs the proposed auto-reject
-  rule would remove); research them; then `python scripts/prereview.py add results.csv` and
+  lists the next queued pairs, largest deals first (skipping pairs the auto-reject
+  rule would remove; only matters while the rule is off); research them; then `python scripts/prereview.py add results.csv` and
   commit `data/ai_prereview.csv`. `status` prints progress.
 
 ---

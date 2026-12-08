@@ -340,9 +340,17 @@ def auto_reject_within_source(scored: pd.DataFrame, mcfg: dict[str, Any]) -> pd.
       * match dates more than min_days_apart apart,
       * both amounts disclosed and differing by more than min_amount_diff_pct
         ((larger - smaller) / larger),
-      * the pair is not flagged (data/review_flags.csv).
+      * the pair is not flagged (data/review_flags.csv),
+      * the two rows do NOT carry the same normalized round -- unless they are more than
+        same_round_min_days apart (a round re-reported with a new amount stays in review).
+    An already auto-merged pair meeting the same conditions is never split: it goes to
+    needs_review for the reviewer to decide.
     Conservative by design (a wrong "not a match" creates a duplicate). Tagged
-    auto_rule "within_reject-<version>", so undo_rule_tags can send them back."""
+    auto_rule "within_reject-<version>", so undo_rule_tags can send them back.
+
+    The rule never splits a merge: an AUTO-MERGED within-source pair that meets the
+    first three conditions goes back to review instead (e.g. one seed re-reported 78
+    days later with a different amount)."""
     rcfg = mcfg.get("within_source_auto_reject") or {}
     if not rcfg.get("enabled") or scored.empty:
         return scored
@@ -358,8 +366,22 @@ def auto_reject_within_source(scored: pd.DataFrame, mcfg: dict[str, Any]) -> pd.
         diff = (hi - lo) / hi * 100
     gap = (pd.to_datetime(scored["match_date_a"]) - pd.to_datetime(scored["match_date_b"])).abs().dt.days
     flagged = scored["review_flag"].notna() if "review_flag" in scored else False
-    hit = ((scored["status"] == "needs_review") & (scored["source_a"] == scored["source_b"])
-           & (base_a != base_b) & (gap > days) & amt_a.notna() & amt_b.notna() & (diff > pct) & ~flagged)
+    same_round_days = rcfg.get("same_round_min_days")
+    rn_a = scored["round_type_normalized_a"].fillna("unknown") if "round_type_normalized_a" in scored else None
+    rn_b = scored["round_type_normalized_b"].fillna("unknown") if "round_type_normalized_b" in scored else None
+    same_round = ((rn_a == rn_b) if rn_a is not None else pd.Series(False, index=scored.index))
+    exempt = same_round & (gap <= float(same_round_days)) if same_round_days is not None else False
+    separate = ((scored["source_a"] == scored["source_b"]) & (base_a != base_b) & (gap > days)
+                & amt_a.notna() & amt_b.notna() & (diff > pct))
+    hit = (scored["status"] == "needs_review") & separate & ~flagged & ~exempt
+    merged = (scored["status"] == "auto_merged") & separate
+    if merged.any():   # never split an existing merge automatically: let the reviewer decide
+        scored = scored.copy()
+        scored.loc[merged, "reason"] = [f"auto-merged, but {int(g)} days apart with amounts {d:.0f}% apart "
+                                        f"(auto-reject conditions) - review instead of splitting"
+                                        for g, d in zip(gap[merged], diff[merged])]
+        scored.loc[merged, ["algo_status", "status"]] = "needs_review"
+        scored.loc[merged, "auto_rule"] = None
     if hit.any():
         scored = scored.copy()
         version = (mcfg.get("rule_versions") or {}).get("within_reject", "v1")

@@ -31,9 +31,11 @@ def test_rejects_only_when_every_condition_holds():
         pair(id_b="block:h1-dup2"),                                   # same source row -> stays
         pair(source_b="pitchbook", id_b="pitchbook:1"),               # cross-source -> stays
         pair(review_flag="flagged by lookup"),                        # flagged -> reviewer decides
-        pair(status="auto_merged", algo_status="auto_merged"),        # only touches the queue
+        pair(status="auto_merged", algo_status="auto_merged"),        # merged: never split -> review
+        pair(status="auto_merged", algo_status="auto_merged", amount_usd_b=2.1e6),   # merged, not separate
     ])
-    assert out["status"].tolist() == ["rejected"] + ["needs_review"] * 6 + ["auto_merged"]
+    assert out["status"].tolist() == ["rejected"] + ["needs_review"] * 7 + ["auto_merged"]
+    assert out.loc[7, "auto_rule"] is None and "review instead of splitting" in out.loc[7, "reason"]
     assert out.loc[0, "auto_rule"] == "within_reject-v1"
     assert out.loc[0, "reason"].startswith("auto-reject (within source): 90 days apart, amounts differ 60%")
 
@@ -66,3 +68,16 @@ def test_prereview_rows_are_validated_and_databases_downgraded(tmp_path):
     fixes = corrections_of(latest)
     assert set(fixes) == {"b"} and fixes["b"]["amount_usd"] == 3_500_000 and fixes["b"]["round"] == "seed"
     assert fixes["b"]["source_url"] == "https://example.com/news"
+
+
+def test_same_round_pairs_stay_in_review_up_to_180_days():
+    cfg = {**ON, "within_source_auto_reject": {**ON["within_source_auto_reject"], "same_round_min_days": 180}}
+    rows = [
+        pair(round_type_normalized_a="seed", round_type_normalized_b="seed"),             # same round, 90d
+        pair(round_type_normalized_a="seed", round_type_normalized_b="seed",
+             match_date_b=pd.Timestamp("2022-08-01")),                                     # same round, 212d
+        pair(round_type_normalized_a="seed", round_type_normalized_b="series A"),         # different rounds
+        pair(round_type_normalized_a=None, round_type_normalized_b=None),                 # both unknown = same
+    ]
+    assert run(rows, cfg)["status"].tolist() == ["needs_review", "rejected", "rejected", "needs_review"]
+    assert run(rows)["status"].tolist() == ["rejected"] * 4                               # without the option

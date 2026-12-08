@@ -167,11 +167,16 @@ undo_rule_tags: []
 # Within-source auto-reject (PROPOSED, OFF until the reviewer confirms).
 # A within-source pair still in review is called two separate deals only if ALL hold:
 # different source ids (ignoring -dupN copies), match dates more than min_days_apart
-# apart, both amounts disclosed and differing by more than min_amount_diff_pct, and
-# the pair is not flagged. A wrong "not a match" creates a duplicate, so this stays
-# conservative; tagged within_reject-v1 (undo with undo_rule_tags).
-# Backtest 2026-12-08: 0 of 31 Y decisions contradicted; would remove 81 queue pairs.
+# apart, both amounts disclosed and differing by more than min_amount_diff_pct, the
+# pair is not flagged, and the two rows do not have the same normalized round unless
+# they are more than same_round_min_days apart. A wrong "not a match" creates a
+# duplicate, so this stays conservative; tagged within_reject-v1 (undo with
+# undo_rule_tags). An already AUTO-MERGED pair meeting the first three conditions is
+# never split: it goes back to review.
+# Backtest 2026-12-08: 0 of 31 Y decisions contradicted. Enabled 2026-12-08 (stricter
+# option chosen by the reviewer: same-round pairs stay in review up to 180 days).
 within_source_auto_reject:
-  enabled: false
+  enabled: true
   min_days_apart: 60
   min_amount_diff_pct: 15
+  same_round_min_days: 180

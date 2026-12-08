@@ -34,10 +34,10 @@ from dealrecon.scoring import auto_reject_within_source  # noqa: E402
 
 QUEUE_SQL = """
     SELECT m.pair_id, m.source_row_id_a, m.source_row_id_b, m.source_a, m.source_b, m.reason, m.review_flag,
-           m.status, x.company_name AS company_a, x.website_domain AS website_a, x.round_type AS round_a,
+           m.status, x.company_name AS company_a, x.website_domain AS website_a, x.round_type AS round_a, x.round_type_normalized AS round_type_normalized_a,
            x.amount_usd AS amount_usd_a, x.match_date AS match_date_a, x.close_date AS close_a,
            x.announce_date AS announce_a, coalesce(x.lead_investors, x.investors) AS investors_a,
-           y.company_name AS company_b, y.website_domain AS website_b, y.round_type AS round_b,
+           y.company_name AS company_b, y.website_domain AS website_b, y.round_type AS round_b, y.round_type_normalized AS round_type_normalized_b,
            y.amount_usd AS amount_usd_b, y.match_date AS match_date_b, y.close_date AS close_b,
            y.announce_date AS announce_b, coalesce(y.lead_investors, y.investors) AS investors_b
     FROM match_candidates m
