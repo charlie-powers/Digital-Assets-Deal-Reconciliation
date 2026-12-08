@@ -44,6 +44,10 @@ ingest:
   # Deals below this size (USD) are excluded from matching. Rows are still kept in
   # raw_deals / normalized_deals with included = false and a drop_reason.
   min_amount_usd: 1000000
+  # Exception: deals below the minimum are KEPT if any investor matches this list
+  # (strict name / variant match; see the file). Kept rows record the match in
+  # normalized_deals.notable_investors. Set to null to disable.
+  notable_investors: config/notable_investors.yaml
 
 merge:
   # When one deal has rows from several sources, the merged value (close date,

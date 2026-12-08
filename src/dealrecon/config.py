@@ -20,6 +20,8 @@ from typing import Any
 
 import yaml
 
+from dealrecon.notable import load_notable
+
 # src/dealrecon/config.py -> project root is two levels above src/
 PROJECT_ROOT = Path(os.environ.get("DEALRECON_ROOT", Path(__file__).resolve().parents[2]))
 CONFIG_DIR = PROJECT_ROOT / "config"
@@ -71,6 +73,7 @@ class AppConfig:
     extra: dict[str, Any] = field(default_factory=dict)
     amount_verifications: Path | None = None   # committed CSV of web-verified amounts
     review_flags: Path | None = None           # committed CSV of pairs flagged for review
+    notable_investors: list[dict[str, Any]] = field(default_factory=list)   # keep sub-minimum deals
 
     @property
     def data_dir(self) -> Path:
@@ -122,4 +125,5 @@ def load_config(config_dir: Path | None = None, root: Path | None = None,
         matching=load_yaml(config_dir / "matching.yaml"),
         amount_verifications=_resolve(root, paths.get("amount_verifications")),
         review_flags=_resolve(root, paths.get("review_flags")),
+        notable_investors=load_notable(_resolve(root, settings.get("ingest", {}).get("notable_investors"))),
     )

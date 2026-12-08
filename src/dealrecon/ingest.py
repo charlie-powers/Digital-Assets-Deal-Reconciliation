@@ -18,7 +18,9 @@ Steps per source (block, pitchbook):
         missing_amount     no amount -- unless keep_undisclosed_amounts (row kept,
                            amount_disclosed = false)
         missing_date       neither a close nor an announcement date
-        below_threshold    disclosed amount < settings ingest.min_amount_usd
+        below_threshold    disclosed amount < settings ingest.min_amount_usd -- unless an
+                           investor matches config/notable_investors.yaml (row kept;
+                           normalized_deals.notable_investors names the match)
      Dropped rows stay in normalized_deals with included = false; counts go to ingest_log.
 """
 
@@ -39,6 +41,7 @@ import pandas as pd
 
 from dealrecon.config import AppConfig
 from dealrecon.db import replace_table
+from dealrecon.notable import NotableMatcher
 from dealrecon.normalize import Normalizer, is_blank, join_columns, parse_amount, parse_dates
 
 log = logging.getLogger(__name__)
@@ -326,6 +329,9 @@ def normalize_rows(raw: pd.DataFrame, norm: Normalizer, cfg: AppConfig,
         "description": raw["description"],
         "name_prefix": name_norm.map(lambda n: Normalizer.name_prefix(n, prefix_len)),
     })
+    matcher = NotableMatcher(cfg.notable_investors)
+    nd["notable_investors"] = [("; ".join(matcher.match([i, li])) or None) if matcher else None
+                               for i, li in zip(nd["investors"], nd["lead_investors"])]
 
     statuses = source_cfg.get("include_statuses")
     keep_undisclosed = bool(source_cfg.get("keep_undisclosed_amounts", False))
@@ -338,7 +344,8 @@ def normalize_rows(raw: pd.DataFrame, norm: Normalizer, cfg: AppConfig,
         ("excluded_status", excluded_status),
         ("missing_amount", nd["amount_usd"].isna() & (not keep_undisclosed)),
         ("missing_date", nd["match_date"].isna()),
-        ("below_threshold", nd["amount_usd"].notna() & (nd["amount_usd"] < cfg.min_amount_usd)),
+        ("below_threshold", nd["amount_usd"].notna() & (nd["amount_usd"] < cfg.min_amount_usd)
+                            & nd["notable_investors"].isna()),
     ]
     for label, mask in checks:
         reason = reason.where(reason.notna() | ~mask, label)
@@ -395,6 +402,8 @@ def ingest(con: duckdb.DuckDBPyConnection, cfg: AppConfig, progress: ProgressFn 
                 "rows_skipped": skipped.get(fname, 0),
                 "rows_read": len(grp), "rows_included": int(grp["included"].sum()),
                 "dropped_below_threshold": int(counts.get("below_threshold", 0)),
+                "kept_notable_investor": int((grp["included"] & grp["notable_investors"].notna()
+                                              & (grp["amount_usd"] < cfg.min_amount_usd)).sum()),
                 "dropped_missing_amount": int(counts.get("missing_amount", 0)),
                 "dropped_missing_date": int(counts.get("missing_date", 0)),
                 "dropped_missing_name": int(counts.get("missing_name", 0)),
@@ -415,9 +424,10 @@ def ingest(con: duckdb.DuckDBPyConnection, cfg: AppConfig, progress: ProgressFn 
     replace_table(con, "ingest_log", log_df)
 
     for row in log_rows:
-        log.info("ingest %s/%s: skipped=%d read=%d included=%d below=%d no_amount=%d no_date=%d "
-                 "no_name=%d status=%d undisclosed_kept=%d", row["source"], row["source_file"],
+        log.info("ingest %s/%s: skipped=%d read=%d included=%d below=%d notable_kept=%d no_amount=%d "
+                 "no_date=%d no_name=%d status=%d undisclosed_kept=%d", row["source"], row["source_file"],
                  row["rows_skipped"], row["rows_read"], row["rows_included"], row["dropped_below_threshold"],
+                 row["kept_notable_investor"],
                  row["dropped_missing_amount"], row["dropped_missing_date"], row["dropped_missing_name"],
                  row["dropped_excluded_status"], row["included_undisclosed_amount"])
     return {"run_id": run_id, "files": log_rows,

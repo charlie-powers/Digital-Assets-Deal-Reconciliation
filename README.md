@@ -171,11 +171,14 @@ config/
   column_map.sample.yaml        same for the synthetic sample
   normalization.yaml            name suffixes, domain rules, round-type mapping, investor rules
   matching.yaml                 blocking, weights, hard rules, thresholds
+  notable_investors.yaml        investors whose sub-$1M deals are kept anyway (name + variants)
 src/dealrecon/
   config.py      load YAML into an AppConfig
   validate.py    pre-ingest file check
   ingest.py      CSV/XLSX -> Parquet -> raw_deals + normalized_deals (+ $1M filter)
   normalize.py   name / domain / round / amount / date / investor normalization
+  notable.py     strict notable-investor matcher (minimum-size exception)
+  master.py      Master list: Consolidation | PitchBook | The Block, one row per deal
   db.py          DuckDB connection + full schema (all pages)
   blocking.py    candidate-pair generation (SQL equi-joins, no all-vs-all)
   scoring.py     feature scores, hard rules, routing
@@ -228,6 +231,15 @@ are matched. A dropped row stays in `normalized_deals` with `included = false` a
 `missing_amount` (only when `keep_undisclosed_amounts` is false), `missing_date` (no close or
 announcement date), `below_threshold` (disclosed amounts only). Counts per file are in
 `ingest_log` and on the page under *Ingest log and dropped rows*.
+
+**Notable-investor exception:** a deal below the minimum is **kept** when any investor (The Block:
+*Investors*; PitchBook: *Investors* or *Lead/Sole Investors*) matches
+`config/notable_investors.yaml` (`settings.yaml → ingest.notable_investors`; null disables it).
+Each entry is a canonical name plus its spelling variants. Matching is strict: after dropping a
+trailing `(partner name)`, case, punctuation and legal suffixes (LLC / LP / Inc / Ltd), the name must
+**equal** a listed spelling, so "Alliance" never catches "Alliance Capital" or "Enterprise Ethereum
+Alliance". Kept rows record the match in `normalized_deals.notable_investors`;
+`ingest_log.kept_notable_investor` counts them. To add a spelling, add it to `variants` and rerun.
 
 **Schema changes:** `db.SCHEMA_VERSION` is bumped whenever a rebuilt table's columns change. On
 open, an older database has its rebuilt tables dropped and recreated (the next pipeline run fills

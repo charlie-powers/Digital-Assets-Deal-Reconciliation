@@ -1,0 +1,55 @@
+# =============================================================================
+# Notable investors: exception to the minimum deal size (settings.yaml ->
+# ingest.min_amount_usd). A deal below the minimum is KEPT if any of its investors
+# (The Block: Investors; PitchBook: Investors or Lead/Sole Investors) matches an
+# entry below.
+#
+# Matching is strict on purpose (NOT the looser investor normalizer used for
+# scoring, which strips words like "Capital" / "Labs" / "Crypto"):
+#   * each investor string is split on , ; |
+#   * a trailing "(...)" is dropped (PitchBook adds the partner: "Y Combinator(Jared Friedman)")
+#   * lowercase, punctuation removed, spaces collapsed, legal suffixes (llc, lp, inc, ltd) removed
+#   * the result must EQUAL the canonical name or one of its variants (no substring matches)
+# So "Alliance" matches only "Alliance" / "Alliance DAO", never "Enterprise Ethereum Alliance".
+# Add a spelling to `variants` to catch it. Deliberately NOT listed: "Binance" (the exchange).
+# Changes take effect on the next "Run ingest + matching". Code: src/dealrecon/notable.py.
+# =============================================================================
+
+notable_investors:
+  - name: Y Combinator
+    variants: [YC, Y-Combinator]
+
+  - name: a16z crypto CSX
+    variants: [a16z CSX, a16z crypto Startup Accelerator, a16z Crypto Startup School, Crypto Startup School,
+               Crypto Startup Accelerator]
+
+  - name: Alliance
+    variants: [Alliance DAO, Alliance.xyz]
+
+  - name: YZi Labs
+    variants: [Binance Labs, YZi Labs (Binance Labs), Binance Labs MVB Accelerator Program]
+
+  - name: Coinbase Ventures
+    variants: []
+
+  - name: Techstars
+    variants: [TechStars]
+
+  - name: Outlier Ventures
+    variants: []
+
+  - name: Polychain Capital
+    variants: [Polychain]
+
+  - name: Pantera Capital
+    variants: [Pantera, ICO Pantera]
+
+  # The main fund (a16z crypto CSX above is the accelerator).
+  - name: Andreessen Horowitz
+    variants: [a16z, a16z crypto, Andreessen Horowitz Crypto]
+
+  - name: Paradigm
+    variants: []
+
+  - name: Multicoin Capital
+    variants: [Multicoin]
