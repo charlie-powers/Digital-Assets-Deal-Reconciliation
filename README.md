@@ -191,6 +191,7 @@ tests/           pytest: normalization, matching rules, end-to-end pipeline
 data/sample/     synthetic exports + answer_key.csv   (committed)
 data/review_decisions.csv  manual review decisions, ids only (committed)
 data/amount_verifications.csv  web-verified amounts: row id + public source (committed)
+data/review_flags.csv      pairs flagged for review (ids, label, public link) (committed)
 data/raw/        real exports                         (git-ignored)
 data/parquet/    Parquet copies made on ingest        (git-ignored)
 data/reconciliation.duckdb                            (git-ignored)
@@ -307,8 +308,17 @@ Companies raise many rounds, so these run before any score:
 | `rejected` | everything else |
 | `confirmed` | set only by a person in the review queue |
 
+**Guardrails on every auto-merge rule** (`matching.yaml → auto_merge_guards`): if both amounts
+are disclosed and the larger is more than **2x** the smaller, or a **Strategic vs Strategic** pair is
+more than **14 days** apart, the pair goes to review instead of merging.
+
+**Flagged pairs** (`data/review_flags.csv`, committed; ids + public link only): a pair listed there
+goes back to review if it was auto-merged and appears **first in the review queue**, marked ⚑ with
+its label (e.g. "flagged by lookup"), a one-line note and the source link. Used for merged deals
+that amount lookups showed to combine two different rounds.
+
 **Rule versions / undo:** every auto-merge records the rule that made it in
-`match_candidates.auto_rule` (`strict-v1`, `relaxed-v1`, `exact_duplicate-v1`, `broad-v1`;
+`match_candidates.auto_rule` (`strict-v2`, `relaxed-v2`, `exact_duplicate-v1`, `broad-v2`;
 versions in `matching.yaml → rule_versions`, bump one when a rule changes). To undo a batch, add
 its tag to `undo_rule_tags` (e.g. `[broad-v1]`) and rerun: those pairs go back to review, while
 manual decisions still apply.

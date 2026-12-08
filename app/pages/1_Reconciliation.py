@@ -49,6 +49,11 @@ def fmt_value(field: str, v) -> str:
     return str(v)
 
 
+def md_safe(text) -> str:
+    """Escape $ so Streamlit markdown doesn't render "$2M ... $3M" as math."""
+    return str(text).replace("$", r"\$")
+
+
 def money_m(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
     """Convert USD columns to $M for compact display."""
     out = df.copy()
@@ -133,7 +138,7 @@ def render_card(p: dict, a: dict, b: dict) -> None:
     with right:
         st.metric("Total score", f"{p['total_score']:.2f}",
                   help="Weighted average of the feature scores (config/matching.yaml)")
-        st.markdown(f"**Why it's here:** {p['reason']}")
+        st.markdown(f"**Why it's here:** {md_safe(p['reason'])}")
         st.caption(f"Pass: {p['match_pass']}  ·  blocked on: {p['block_keys']}  ·  algorithm said: {p['algo_status']}")
         detail = {
             "domain": {1.0: "same", 0.0: "different"}.get(p["score_domain"], "missing on a side"),
@@ -312,7 +317,7 @@ try:
                 if isinstance(flag, str) and flag:
                     url = detail[0].get("review_flag_url")
                     link = f" · [source]({url})" if isinstance(url, str) and url else ""
-                    st.warning(f"**{flag.capitalize()}:** {detail[0].get('review_flag_note') or ''}{link}",
+                    st.warning(f"**{flag.capitalize()}:** {md_safe(detail[0].get('review_flag_note') or '')}{link}",
                                icon=":material/flag:")
                 render_card(*detail)
                 _, side_a, side_b = detail
