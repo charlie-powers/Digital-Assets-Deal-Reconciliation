@@ -440,10 +440,12 @@ Rules of thumb:
   the score breakdown, and **Match [Y] / Not a match [N] / Skip [S]** with an optional note.
   - **Keyboard:** press **Y**, **N** or **S** anywhere on the page. Keys are ignored while a text box
     has focus, so you can type a note; click the page background to use the keys again.
-  - **Order and auto-advance:** the queue is sorted by score, highest first. After each decision
-    the next pair opens automatically. The dropdown jumps to any pair.
+  - **Order and auto-advance:** AI pre-reviewed pairs come first: flagged ones, then high, medium
+    and low / unsure confidence. Then the pairs not yet pre-reviewed: possible tranches, flagged
+    pairs, then by score (highest first). The dropdown shows the AI recommendation in brackets.
+    After each decision the next pair opens automatically. The dropdown jumps to any pair.
   - **Progress:** a bar shows how many pairs you reviewed this session and how many are left
-    (with the sidebar filters applied).
+    (with the sidebar filters applied), plus "X pre-reviewed pairs left".
   - **Merge preview:** "If merged: close_date = X (rule: ...)" shows which date a Match will keep,
     computed over both rows' current deals.
   - **Date override:** "Date to keep if you press Match" lets you choose A's or B's date when you've
@@ -550,7 +552,7 @@ the announced total (as a row correction on both rows).
 merged deal carries a round's *total* (e.g. PitchBook's cumulative $130M merged with a $70M
 extension), an earlier tranche row of the same company (a $60M row) can still sit in its own deal
 and be counted twice. After clustering, every pipeline run looks for such rows and puts them at the
-**top of the review queue** with the reason *"possible tranche of <company> <round> <total>"*.
+**top of the not-yet-pre-reviewed part of the review queue** with the reason *"possible tranche of <company> <round> <total>"*.
 - **Total deal:** 2+ rows, and its amount is more than `total_margin_pct` (5%) above its smallest
   row amount.
 - **Evidence it includes tranches** (any one): an extension / tranche row (in the deal or the

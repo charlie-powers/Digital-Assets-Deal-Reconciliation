@@ -380,9 +380,27 @@ try:
          "PitchBook-only", "Date discrepancies", "Verified amounts", "Decisions"])
 
     with t_review:
-        queue = review_queue(con, f)              # highest score first
+        queue = review_queue(con, f)              # possible tranches, flagged, then highest score
+        # Pre-reviewed pairs first: flagged, then high / medium / low-or-unsure confidence; then the rest
+        # in the order above. Stable sort, so each group keeps that order.
+        pair_rows = con.execute("""SELECT pair_id, source_row_id_a, source_row_id_b FROM match_candidates
+                                   WHERE status = 'needs_review'""").fetchall()
+        pre_of = {pid_: prereviews.get((a_, b_)) for pid_, a_, b_ in pair_rows}
+        conf_tier = {"high": 1, "medium": 2}
+
+        def queue_tier(r) -> int:
+            pr = pre_of.get(r.pair_id)
+            if pr is None:
+                return 4
+            if r.review_flag:
+                return 0
+            return conf_tier.get(pr["confidence"], 3) if pr["recommendation"] in ("Y", "N") else 3
+
+        queue = queue.assign(_tier=[queue_tier(r) for r in queue.itertuples(index=False)])
+        queue = queue.sort_values("_tier", kind="stable").drop(columns="_tier")
         skipped: set = st.session_state.setdefault("skipped", set())
         pending = queue[~queue["pair_id"].isin(skipped)]
+        n_pre_left = int(sum(pre_of.get(x) is not None for x in pending["pair_id"]))
         done = st.session_state.get("reviewed_session", 0)
         if msg := st.session_state.pop("last_decision", None):
             st.toast(msg)
@@ -394,6 +412,8 @@ try:
         st.progress(done / total if total else 1.0,
                     text=f"**{done:,} reviewed this session** · {len(pending):,} left "
                          f"(of {s['needs_review']:,} in the queue) · {len(skipped)} skipped")
+        st.markdown(f"**{n_pre_left:,} pre-reviewed pairs left** (shown first)" if n_pre_left
+                    else "No pre-reviewed pairs left with the current filters.")
         if pending.empty:
             st.success("Nothing left to review with the current filters.")
             if skipped and st.button("Show skipped pairs again"):
@@ -401,13 +421,16 @@ try:
                 st.rerun()
         else:
             ids = pending["pair_id"].tolist()
+            ai_tag = {"Y": "AI: match", "N": "AI: not a match", "unsure": "AI: unsure"}
             labels = {r.pair_id: ("⚑ " if r.review_flag else "") +
+                                 (f"[{ai_tag[pre_of[r.pair_id]['recommendation']]}, "
+                                  f"{pre_of[r.pair_id]['confidence']}] " if pre_of.get(r.pair_id) else "") +
                                  f"{r.company_a} ({r.source_a}, {r.round_a or 'no round'})  vs  "
                                  f"{r.company_b} ({r.source_b}, {r.round_b or 'no round'})  ·  score {r.total_score:.2f}"
                       for r in pending.itertuples(index=False)}
             if st.session_state.get("review_pick") not in labels:
                 st.session_state["review_pick"] = ids[0]   # start (or restart) at the highest score
-            pid = st.selectbox("Pair (possible tranches first, then flagged, then by score)", ids, format_func=labels.get,
+            pid = st.selectbox("Pair (pre-reviewed first: flagged, high, medium, low/unsure; then possible tranches, flagged, by score)", ids, format_func=labels.get,
                                key="review_pick")
             pos = ids.index(pid)
             # After a decision, move to the pair that followed this one.
