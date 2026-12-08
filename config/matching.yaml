@@ -160,5 +160,18 @@ auto_merge_guards:
 # when a rule changes. To undo one batch, list its tag here and rerun: those pairs go back
 # to review (e.g. undo_rule_tags: [broad-v1]).
 # v2 (2026-12-08): auto_merge_guards added to strict / relaxed / broad.
-rule_versions: {strict: v2, relaxed: v2, exact_duplicate: v1, broad: v2}
+rule_versions: {strict: v2, relaxed: v2, exact_duplicate: v1, broad: v2, within_reject: v1}
 undo_rule_tags: []
+
+# -----------------------------------------------------------------------------
+# Within-source auto-reject (PROPOSED, OFF until the reviewer confirms).
+# A within-source pair still in review is called two separate deals only if ALL hold:
+# different source ids (ignoring -dupN copies), match dates more than min_days_apart
+# apart, both amounts disclosed and differing by more than min_amount_diff_pct, and
+# the pair is not flagged. A wrong "not a match" creates a duplicate, so this stays
+# conservative; tagged within_reject-v1 (undo with undo_rule_tags).
+# Backtest 2026-12-08: 0 of 31 Y decisions contradicted; would remove 81 queue pairs.
+within_source_auto_reject:
+  enabled: false
+  min_days_apart: 60
+  min_amount_diff_pct: 15

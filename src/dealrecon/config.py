@@ -74,6 +74,7 @@ class AppConfig:
     amount_verifications: Path | None = None   # committed CSV of web-verified amounts
     review_flags: Path | None = None           # committed CSV of pairs flagged for review
     notable_investors: list[dict[str, Any]] = field(default_factory=list)   # keep sub-minimum deals
+    ai_prereview: Path | None = None           # committed CSV of AI pre-review recommendations
 
     @property
     def data_dir(self) -> Path:
@@ -125,5 +126,6 @@ def load_config(config_dir: Path | None = None, root: Path | None = None,
         matching=load_yaml(config_dir / "matching.yaml"),
         amount_verifications=_resolve(root, paths.get("amount_verifications")),
         review_flags=_resolve(root, paths.get("review_flags")),
+        ai_prereview=_resolve(root, paths.get("ai_prereview")),
         notable_investors=load_notable(_resolve(root, settings.get("ingest", {}).get("notable_investors"))),
     )

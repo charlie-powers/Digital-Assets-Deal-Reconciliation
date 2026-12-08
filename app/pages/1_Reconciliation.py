@@ -20,7 +20,8 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from dealrecon.clustering import preview_merge
+from dealrecon.clustering import build_deals_and_companies, preview_merge
+from dealrecon.prereview_file import corrections_of, latest_prereview
 from dealrecon.config import load_config
 from dealrecon.db import connect, connection
 from dealrecon.master import GROUPS as MASTER_GROUPS
@@ -327,9 +328,10 @@ try:
         f.amount_max_usd = hi * 1e6 if hi < amax else None
 
     # ----------------------------------------------------------------------- 3. tabs
-    t_review, t_master, t_matched, t_block, t_pb, t_dates, t_verified, t_log = st.tabs(
-        [f"Review queue ({s['needs_review']:,})", "Master list", "Matched", "Block-only", "PitchBook-only",
-         "Date discrepancies", "Verified amounts", "Decisions"])
+    prereviews = latest_prereview(cfg.ai_prereview)
+    t_review, t_ai, t_master, t_matched, t_block, t_pb, t_dates, t_verified, t_log = st.tabs(
+        [f"Review queue ({s['needs_review']:,})", "AI pre-review", "Master list", "Matched", "Block-only",
+         "PitchBook-only", "Date discrepancies", "Verified amounts", "Decisions"])
 
     with t_review:
         queue = review_queue(con, f)              # highest score first
@@ -376,6 +378,33 @@ try:
                                icon=":material/flag:")
                 render_card(*detail)
                 _, side_a, side_b = detail
+                pre = prereviews.get((side_a["source_row_id"], side_b["source_row_id"]))
+                if pre is not None:
+                    rec = {"Y": "Match", "N": "Not a match", "unsure": "Unsure"}[pre["recommendation"]]
+                    src = (f" · [{pre['source_name'] or 'source'}]({pre['source_url']})"
+                           if pre["source_url"] else "")
+                    fixes_txt = "; ".join(
+                        f"row {side.upper()}: " + ", ".join(f"{k.replace('_usd', '')} = "
+                                                            f"{('$%.2fM' % (v / 1e6)) if k == 'amount_usd' else v}"
+                                                            for k, v in fix.items() if v and k != "source_url")
+                        for side, fix in corrections_of(pre).items())
+                    banner = (f"**AI pre-review: {rec}** ({pre['confidence']} confidence){src}  \n"
+                              f"{md_safe(pre['rationale'])}"
+                              + (f"  \nSuggested corrections (pre-filled below): {md_safe(fixes_txt)}"
+                                 if fixes_txt else ""))
+                    (st.success if pre["recommendation"] == "Y" else
+                     st.error if pre["recommendation"] == "N" else st.warning)(banner, icon=":material/smart_toy:")
+                    if not st.session_state.get(f"prefilled_{pid}"):   # pre-fill once; your edits win
+                        for side, fix in corrections_of(pre).items():
+                            if fix.get("amount_usd") is not None:
+                                st.session_state[f"fix_{pid}_{side}_amount"] = fix["amount_usd"] / 1e6
+                            if fix.get("date"):
+                                st.session_state[f"fix_{pid}_{side}_date"] = pd.Timestamp(fix["date"]).date()
+                            if fix.get("round"):
+                                st.session_state[f"fix_{pid}_{side}_round"] = fix["round"]
+                            if fix.get("source_url"):
+                                st.session_state[f"fix_{pid}_{side}_url"] = fix["source_url"]
+                        st.session_state[f"prefilled_{pid}"] = True
                 fa, fb = st.columns(2)
                 with fa:
                     row_fix_inputs(pid, "a", "A")
@@ -444,6 +473,73 @@ try:
                 components.html(KEYBOARD_JS, height=0)
             with st.expander("Whole queue"):
                 st.dataframe(pending, hide_index=True, use_container_width=True)
+
+    with t_ai:
+        st.caption("Web-research recommendations for queued pairs (credible public sources only, never the "
+                   "PitchBook / The Block databases). They are shown on each review card with suggested row "
+                   "corrections pre-filled; **nothing is saved until you decide**. Here you can accept "
+                   "high-confidence **Match** recommendations in bulk. Bulk *Not a match* is deliberately not "
+                   "offered: a wrong \"not a match\" creates a duplicate.")
+        pairs_q = con.execute("""SELECT pair_id, source_row_id_a, source_row_id_b FROM match_candidates
+                                 WHERE status = 'needs_review'""").df()
+        pre_rows = []
+        for r in pairs_q.itertuples(index=False):
+            pr = prereviews.get((r.source_row_id_a, r.source_row_id_b))
+            if pr is not None:
+                pre_rows.append({"pair_id": r.pair_id, **pr})
+        pre_df = pd.DataFrame(pre_rows)
+        if pre_df.empty:
+            st.info("No pre-reviewed pairs in the queue yet.")
+        else:
+            counts = pre_df.groupby(["recommendation", "confidence"]).size().rename("pairs").reset_index()
+            st.caption(f"**{len(pre_df):,} queued pairs pre-reviewed** (of {len(pairs_q):,} in the queue).")
+            st.dataframe(counts, hide_index=True)
+            high_y = pre_df[(pre_df["recommendation"] == "Y") & (pre_df["confidence"] == "high")]
+            if high_y.empty:
+                st.info("No high-confidence Match recommendations waiting.")
+            else:
+                info = con.execute(f"""
+                    SELECT m.pair_id, a.company_name AS company_a, a.round_type AS round_a,
+                           a.amount_usd / 1e6 AS amount_a, a.match_date AS date_a,
+                           b.company_name AS company_b, b.round_type AS round_b,
+                           b.amount_usd / 1e6 AS amount_b, b.match_date AS date_b
+                    FROM match_candidates m
+                    JOIN normalized_deals a ON a.source_row_id = m.source_row_id_a
+                    JOIN normalized_deals b ON b.source_row_id = m.source_row_id_b
+                    WHERE m.pair_id IN ({",".join("?" * len(high_y))})""", high_y["pair_id"].tolist()).df()
+                view = info.merge(high_y, on="pair_id")
+                view["corrections"] = [
+                    "; ".join(f"{side.upper()}: " + ", ".join(
+                        f"{k.replace('_usd', '')} {('$%.2fM' % (v / 1e6)) if k == 'amount_usd' else v}"
+                        for k, v in fix.items() if v and k != "source_url")
+                        for side, fix in corrections_of(r).items()) or "none"
+                    for r in view.to_dict("records")]
+                view.insert(0, "accept", False)
+                shown_cols = ["accept", "company_a", "round_a", "amount_a", "date_a", "company_b", "round_b",
+                              "amount_b", "date_b", "corrections", "source_url", "rationale", "pair_id"]
+                edited = st.data_editor(
+                    view[shown_cols], hide_index=True, use_container_width=True, key="bulk_accept_editor",
+                    disabled=[c for c in shown_cols if c != "accept"],
+                    column_config={
+                        "accept": st.column_config.CheckboxColumn("Accept", default=False),
+                        "amount_a": st.column_config.NumberColumn("A ($M)", format="%.2f"),
+                        "amount_b": st.column_config.NumberColumn("B ($M)", format="%.2f"),
+                        "date_a": st.column_config.DateColumn("A date"),
+                        "date_b": st.column_config.DateColumn("B date"),
+                        "source_url": st.column_config.LinkColumn("Source", display_text="open"),
+                    })
+                chosen = edited[edited["accept"]]["pair_id"].tolist()
+                st.caption("Accepting = pressing **Match** on each card with the suggested corrections, "
+                           "saved to data/review_decisions.csv like any other decision (undo from Decisions).")
+                if st.button(f"Accept selected ({len(chosen)})", type="primary", disabled=not chosen,
+                             key="bulk_accept_btn"):
+                    by_pid = {r["pair_id"]: r for r in view.to_dict("records")}
+                    for cpid in chosen:
+                        record_decision(con, cfg, cpid, "confirmed", "accepted AI pre-review (high-confidence Y)",
+                                        rebuild=False, corrections=corrections_of(by_pid[cpid]))
+                    build_deals_and_companies(con, cfg)
+                    st.session_state["last_decision"] = f"Accepted {len(chosen)} pair(s) as Match"
+                    st.rerun()
 
     with t_master:
         mdf, mcols = master_list(con, cfg)

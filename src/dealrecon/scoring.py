@@ -333,16 +333,54 @@ def enforce_one_to_one(scored: pd.DataFrame) -> pd.DataFrame:
     return scored
 
 
+def auto_reject_within_source(scored: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
+    """matching.yaml -> within_source_auto_reject: a within-source pair still in review is
+    called two separate deals (status rejected) only if ALL hold:
+      * different source ids (ignoring "-dupN" copies of one row),
+      * match dates more than min_days_apart apart,
+      * both amounts disclosed and differing by more than min_amount_diff_pct
+        ((larger - smaller) / larger),
+      * the pair is not flagged (data/review_flags.csv).
+    Conservative by design (a wrong "not a match" creates a duplicate). Tagged
+    auto_rule "within_reject-<version>", so undo_rule_tags can send them back."""
+    rcfg = mcfg.get("within_source_auto_reject") or {}
+    if not rcfg.get("enabled") or scored.empty:
+        return scored
+    days = float(rcfg.get("min_days_apart", 60))
+    pct = float(rcfg.get("min_amount_diff_pct", 15))
+    ida = "id_a" if "id_a" in scored else "source_row_id_a"
+    idb = "id_b" if "id_b" in scored else "source_row_id_b"
+    base_a = scored[ida].astype(str).str.replace(r"-dup\d+$", "", regex=True)
+    base_b = scored[idb].astype(str).str.replace(r"-dup\d+$", "", regex=True)
+    amt_a, amt_b = scored["amount_usd_a"].astype(float), scored["amount_usd_b"].astype(float)
+    hi, lo = np.fmax(amt_a, amt_b), np.fmin(amt_a, amt_b)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        diff = (hi - lo) / hi * 100
+    gap = (pd.to_datetime(scored["match_date_a"]) - pd.to_datetime(scored["match_date_b"])).abs().dt.days
+    flagged = scored["review_flag"].notna() if "review_flag" in scored else False
+    hit = ((scored["status"] == "needs_review") & (scored["source_a"] == scored["source_b"])
+           & (base_a != base_b) & (gap > days) & amt_a.notna() & amt_b.notna() & (diff > pct) & ~flagged)
+    if hit.any():
+        scored = scored.copy()
+        version = (mcfg.get("rule_versions") or {}).get("within_reject", "v1")
+        scored.loc[hit, "reason"] = [f"auto-reject (within source): {int(g)} days apart, amounts differ {d:.0f}% "
+                                     f"- separate deals" for g, d in zip(gap[hit], diff[hit])]
+        scored.loc[hit, ["algo_status", "status"]] = "rejected"
+        scored.loc[hit, "auto_rule"] = f"within_reject-{version}"
+    return scored
+
+
 def undo_rule_tags(scored: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
-    """matching.yaml -> undo_rule_tags: [broad-v1, ...] sends every auto-merge made by
-    those rule versions back to review (manual decisions still apply afterwards)."""
+    """matching.yaml -> undo_rule_tags: [broad-v1, within_reject-v1, ...] sends every pair
+    decided by those rule versions (auto-merge or auto-reject) back to review (manual
+    decisions still apply afterwards)."""
     tags = set(mcfg.get("undo_rule_tags") or [])
     if not tags or "auto_rule" not in scored:
         return scored
     hit = scored["auto_rule"].isin(tags).to_numpy()
     if hit.any():
         scored = scored.copy()
-        scored.loc[hit, "reason"] = "auto-merge undone (" + scored.loc[hit, "auto_rule"] + " is in undo_rule_tags)"
+        scored.loc[hit, "reason"] = "auto decision undone (" + scored.loc[hit, "auto_rule"] + " is in undo_rule_tags)"
         scored.loc[hit, ["algo_status", "status"]] = "needs_review"
         scored.loc[hit, "auto_rule"] = None
     return scored

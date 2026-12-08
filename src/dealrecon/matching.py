@@ -24,7 +24,7 @@ from dealrecon.blocking import generate_candidates
 from dealrecon.config import AppConfig
 from dealrecon.db import replace_table
 from dealrecon.flags_file import apply_flags, read_flags
-from dealrecon.scoring import enforce_one_to_one, score_pairs, undo_rule_tags
+from dealrecon.scoring import auto_reject_within_source, enforce_one_to_one, score_pairs, undo_rule_tags
 
 log = logging.getLogger(__name__)
 
@@ -110,8 +110,8 @@ def run_matching(con: duckdb.DuckDBPyConnection, cfg: AppConfig,
         if len(sub):
             parts.append(score_pairs(sub, cfg.matching_for_pass(match_pass)))
     scored = pd.concat(parts, ignore_index=True) if parts else score_pairs(pairs, cfg.matching)
-    scored = undo_rule_tags(enforce_one_to_one(scored), cfg.matching)
-    scored = apply_flags(scored, read_flags(getattr(cfg, "review_flags", None)))
+    scored = apply_flags(enforce_one_to_one(scored), read_flags(getattr(cfg, "review_flags", None)))
+    scored = undo_rule_tags(auto_reject_within_source(scored, cfg.matching), cfg.matching)
 
     progress(0.75, "Applying manual review decisions")
     scored, n_manual = apply_manual_decisions(con, scored, cfg)

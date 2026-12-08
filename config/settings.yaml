@@ -39,6 +39,9 @@ paths:
   # Pairs flagged for a second look (e.g. by an amount lookup): shown first in the review
   # queue with a label and source link. Ids + public link only (COMMITTED).
   review_flags: data/review_flags.csv
+  # AI pre-review of queued pairs: recommendation + suggested corrections + public source.
+  # Shown on the review card; nothing is applied until the reviewer decides (COMMITTED).
+  ai_prereview: data/ai_prereview.csv
 
 ingest:
   # Deals below this size (USD) are excluded from matching. Rows are still kept in
