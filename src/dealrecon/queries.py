@@ -93,6 +93,7 @@ def deals_table(con: duckdb.DuckDBPyConnection, coverage: str, f: DealFilters) -
     return con.execute(f"""
         SELECT d.deal_id, d.company_name, c.website_domain, d.round_type, d.amount_usd, d.close_date,
                d.date_source, d.date_diff_days, round(d.amount_diff_pct, 1) AS amount_diff_pct,
+               d.amount_conflict, d.amount_source,
                max(coalesce(s.close_date, s.announce_date)) FILTER (WHERE s.source = 'block') AS block_date,
                max(s.close_date)      FILTER (WHERE s.source = 'pitchbook') AS pitchbook_date,
                max(s.amount_usd)      FILTER (WHERE s.source = 'block')     AS block_amount,
@@ -109,6 +110,36 @@ def deals_table(con: duckdb.DuckDBPyConnection, coverage: str, f: DealFilters) -
         GROUP BY ALL
         ORDER BY d.close_date DESC, d.company_name
     """, [coverage, *params]).df()
+
+
+AMOUNT_CHECK_SQL = """
+    SELECT d.deal_id, min(s.source_row_id) AS anchor_row_id, d.company_name, c.website_domain,
+           d.round_type, d.close_date, year(d.close_date) AS year, d.source_coverage,
+           string_agg(printf('%.2f', s.amount_usd / 1e6), ' / ' ORDER BY s.source_row_id)
+               FILTER (WHERE s.source = 'block' AND s.amount_usd IS NOT NULL) AS block_amounts_m,
+           string_agg(printf('%.2f', s.amount_usd / 1e6), ' / ' ORDER BY s.source_row_id)
+               FILTER (WHERE s.source = 'pitchbook' AND s.amount_usd IS NOT NULL) AS pitchbook_amounts_m,
+           max(s.amount_usd) AS max_source_amount,
+           d.amount_usd, d.amount_source, d.amount_conflict, round(d.amount_diff_pct, 1) AS amount_diff_pct,
+           CASE WHEN d.amount_conflict THEN 'amount_conflict' ELSE 'undisclosed' END AS reason,
+           d.verified_amount_usd, d.verification_confidence, d.verification_source, d.verification_url
+    FROM deals d
+    LEFT JOIN companies c USING (company_id)
+    JOIN deal_sources s USING (deal_id)
+    GROUP BY ALL
+    HAVING d.amount_conflict OR (d.source_coverage = 'block' AND max(s.amount_usd) IS NULL)
+"""
+
+
+def amount_checks(con: duckdb.DuckDBPyConnection, pending_only: bool = False) -> pd.DataFrame:
+    """Deals whose amount needs a web check: source amounts conflict, or a Block-only
+    deal with no amount. pending_only = not verified yet. Conflicts first (largest
+    first), then undisclosed deals newest first."""
+    where = "WHERE verification_confidence IS NULL" if pending_only else ""
+    return con.execute(f"""
+        SELECT * FROM ({AMOUNT_CHECK_SQL}) {where}
+        ORDER BY amount_conflict DESC, max_source_amount DESC NULLS LAST, close_date DESC, deal_id
+    """).df()
 
 
 def date_discrepancies(con: duckdb.DuckDBPyConnection, f: DealFilters) -> pd.DataFrame:

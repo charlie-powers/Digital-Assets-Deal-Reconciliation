@@ -42,6 +42,7 @@ import duckdb
 import pandas as pd
 
 from dealrecon.config import AppConfig
+from dealrecon.verifications_file import TRUSTED, latest_verifications
 from dealrecon.db import replace_table
 from dealrecon.normalize import Normalizer
 
@@ -95,7 +96,8 @@ class ConstrainedUnionFind:
 
 
 def cluster_rows(rows: pd.DataFrame, pairs: pd.DataFrame,
-                 round_adjacent: list[list[str]] | None = None) -> tuple[dict[str, str], dict[str, int]]:
+                 round_adjacent: list[list[str]] | None = None,
+                 guard_ignore: set[str] | None = None) -> tuple[dict[str, str], dict[str, int]]:
     """Map each source_row_id to a cluster root. Returns (row -> root, stats).
 
     Labels in one round_adjacent group (pre-seed ~ seed) count as the same round
@@ -105,8 +107,9 @@ def cluster_rows(rows: pd.DataFrame, pairs: pd.DataFrame,
         if isinstance(group, dict):
             continue
         canon.update({label: group[-1] for label in group})
+    guard_ignore = guard_ignore or set()   # labels that say nothing about the stage (strategic...)
     known_round = {
-        r.source_row_id: (None if r.is_extension or r.round_type_normalized == UNKNOWN
+        r.source_row_id: (None if r.is_extension or r.round_type_normalized in ({UNKNOWN} | guard_ignore)
                           else canon.get(r.round_type_normalized, r.round_type_normalized))
         for r in rows.itertuples(index=False)
     }
@@ -209,7 +212,13 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
     """).df()
     norm = Normalizer(cfg.normalization)
 
-    mapping, cstats = cluster_rows(rows, pairs, cfg.matching_for_pass("cross_source").get("round_adjacent"))
+    adjacent = list(cfg.matching_for_pass("cross_source").get("round_adjacent") or [])
+    bcfg = cfg.matching.get("broad_auto_merge") or {}
+    ignore = set()
+    if bcfg.get("enabled"):   # the broad rule merges these, so the chain guard must allow them
+        adjacent += [list(g) for g in bcfg.get("adjacent") or []]
+        ignore = set((bcfg.get("wildcards") or {}).get("labels") or [])
+    mapping, cstats = cluster_rows(rows, pairs, adjacent, ignore)
     rows["_root"] = rows["source_row_id"].map(mapping)
     prio = {s: i for i, s in enumerate(cfg.source_priority)}
     rows["_prio"] = rows["source"].map(prio).fillna(len(prio))
@@ -219,6 +228,8 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
     # took ~30 s on the real data (17k deals); this takes well under a second.
     present = _present
     overrides = date_overrides(con)
+    verifs = latest_verifications(con)
+    conflict_pct = float(cfg.matching.get("amount_conflict_pct", 15))
 
     cols = ["_root", "source", "source_row_id", "company_name", "company_name_normalized", "website_domain",
             "round_type", "round_type_normalized", "is_extension", "amount_usd", "close_date", "announce_date",
@@ -241,6 +252,13 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
         dates = [pd.Timestamp(r["match_date"]) for r in g if present(r["match_date"])]
         amounts = [float(r["amount_usd"]) for r in g if present(r["amount_usd"])]
         amount_row = next((r for r in g if present(r["amount_usd"])), None)
+        amount_usd = float(amount_row["amount_usd"]) if amount_row is not None else None
+        amount_source = amount_row["source"] if amount_row is not None else None
+        diff_pct = ((max(amounts) - min(amounts)) / max(amounts) * 100) if amounts and max(amounts) else None
+        found = [verifs[r["source_row_id"]] for r in g if r["source_row_id"] in verifs]
+        verif = max(found, key=lambda v: v["verified_at"]) if found else None
+        if verif is not None and verif["confidence"] in TRUSTED and present(verif["verified_amount_usd"]):
+            amount_usd, amount_source = float(verif["verified_amount_usd"]), "verified"
         domains = Counter(r["website_domain"] for r in g if present(r["website_domain"]))
         deal_records.append({
             "deal_id": deal_id,
@@ -250,14 +268,20 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
             "company_name": primary["company_name"],
             "round_type": rnd_row["round_type_normalized"],
             "is_extension": bool(rnd_row["is_extension"]),
-            "amount_usd": float(amount_row["amount_usd"]) if amount_row is not None else None,
-            "amount_disclosed": amount_row is not None,
-            "amount_source": amount_row["source"] if amount_row is not None else None,
+            "amount_usd": amount_usd,
+            "amount_disclosed": amount_usd is not None,
+            "amount_source": amount_source,
             "close_date": close_date,
             "date_source": date_source,
             "date_diff_days": int((max(dates) - min(dates)).days) if dates else 0,
-            "amount_diff_pct": ((max(amounts) - min(amounts)) / max(amounts) * 100
-                                if amounts and max(amounts) else None),
+            "amount_diff_pct": diff_pct,
+            "amount_conflict": bool(len(amounts) > 1 and diff_pct is not None and diff_pct > conflict_pct),
+            "verified_amount_usd": (float(verif["verified_amount_usd"])
+                                    if verif is not None and present(verif["verified_amount_usd"]) else None),
+            "verification_confidence": verif["confidence"] if verif is not None else None,
+            "verification_url": verif["source_url"] if verif is not None and present(verif["source_url"]) else None,
+            "verification_source": (verif["source_name"]
+                                    if verif is not None and present(verif["source_name"]) else None),
             "lead_investors": _merge_investors([r["lead_investors"] for r in g], norm),
             "investors": _merge_investors([r["investors"] for r in g], norm),
             "source_coverage": "+".join(sorted({r["source"] for r in g})),

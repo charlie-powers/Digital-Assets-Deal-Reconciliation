@@ -69,6 +69,7 @@ class AppConfig:
     normalization: dict[str, Any]
     matching: dict[str, Any]
     extra: dict[str, Any] = field(default_factory=dict)
+    amount_verifications: Path | None = None   # committed CSV of web-verified amounts
 
     @property
     def data_dir(self) -> Path:
@@ -118,4 +119,5 @@ def load_config(config_dir: Path | None = None, root: Path | None = None,
             ds, "column_map.yaml" if ds == "raw" else "column_map.sample.yaml")),
         normalization=load_yaml(config_dir / "normalization.yaml"),
         matching=load_yaml(config_dir / "matching.yaml"),
+        amount_verifications=_resolve(root, paths.get("amount_verifications")),
     )

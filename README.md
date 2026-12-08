@@ -25,6 +25,7 @@ Stack: Python 3.11+, Streamlit (multi-page), DuckDB (one local file), pandas, ra
 - [Tuning thresholds](#tuning-thresholds)
 - [Manual review and reruns](#manual-review-and-reruns)
 - [Handoff: review decisions travel with the repo](#handoff-review-decisions-travel-with-the-repo)
+- [Amount verification](#amount-verification)
 - [Database tables](#database-tables)
 - [Testing and accuracy](#testing-and-accuracy)
 - [Large files, Git, and Git LFS](#large-files-git-and-git-lfs)
@@ -182,12 +183,14 @@ src/dealrecon/
   clustering.py  pairs -> deals -> companies, stable ids
   review.py      record a manual decision, rebuild immediately
   decisions_file.py  export/import of data/review_decisions.csv (committed)
+  verifications_file.py  data/amount_verifications.csv <-> amount_verifications table
   pipeline.py    run everything
   queries.py     read-only SQL used by the pages
 scripts/         validate_source, run_pipeline, accuracy, generate_sample_data
 tests/           pytest: normalization, matching rules, end-to-end pipeline
 data/sample/     synthetic exports + answer_key.csv   (committed)
 data/review_decisions.csv  manual review decisions, ids only (committed)
+data/amount_verifications.csv  web-verified amounts: row id + public source (committed)
 data/raw/        real exports                         (git-ignored)
 data/parquet/    Parquet copies made on ingest        (git-ignored)
 data/reconciliation.duckdb                            (git-ignored)
@@ -298,6 +301,7 @@ Companies raise many rounds, so these run before any score:
 |---|---|
 | `auto_merged` | same company (domain match, or name ≥ 90 with no conflicting website) **and** identical known round **and** ≤ 90 days **and** amounts within ±15% (an undisclosed amount sends the pair to review while `auto_merge.require_amount: true`) **and** total ≥ 0.80 |
 | `auto_merged` (relaxed, cross-source only) | **same website domain and** ≤ 30 days **and** total ≥ 0.80 **and** either (a) round unknown or adjacent on a side and both amounts disclosed and within ±15%, or (b) identical round with an amount undisclosed (the deal then takes the disclosed amount). `relaxed_auto_merge` in `matching.yaml` |
+| `auto_merged` (broad, **off** until approved: `broad_auto_merge.enabled`) | same company (same website domain, or name ≥ 95 when a side has no domain) **and** either the same normalized round ≤ 120 days apart (≤ 90 within one source), or a compatible round (one side unknown, pre-seed vs seed, Strategic/Token Sale vs a stage) ≤ 30 days apart. An amount difference does **not** block it; the deal gets `amount_conflict = true` when amounts differ by > 15%. Two different known stages never merge; extensions stay in review. **One-to-one:** if a row has more than one possible match (in either pass), all its pairs go to review. Backtest first: `python scripts/backtest_decisions.py --enable broad_auto_merge` |
 | `needs_review` | passes the hard rules, looks like the same company (domain match or name ≥ 80), total ≥ 0.55 |
 | `rejected` | everything else |
 | `confirmed` | set only by a person in the review queue |
@@ -448,6 +452,36 @@ Skips aren't exported because they don't change results.
 
 ---
 
+## Amount verification
+
+When the sources disagree on a deal's amount (`deals.amount_conflict`: amounts more than
+`amount_conflict_pct` = 15% apart) or a Block-only deal has no amount, the amount can be looked up
+on the web and recorded in **`data/amount_verifications.csv`** (committed; path in
+`settings.yaml → paths.amount_verifications`).
+
+- **Columns:** `source_row_id` (opaque id of a row in the deal), `verified_amount_usd`, `source_url`,
+  `source_name`, `confidence`, `reason` (amount_conflict | undisclosed), `verified_at`, `note`.
+  No company names or other licensed-source fields are stored.
+- **Confidence:** `high` = company announcement/blog or SEC Form D; `medium` = reputable outlet
+  (TechCrunch, The Block, CoinDesk, Bloomberg, Fortune...); `low` = conflicting or unclear;
+  `not_found` = searched, nothing credible (often: "amount not disclosed").
+- **Effect:** the original source amounts are never changed (they stay in `deal_sources`). At
+  `high`/`medium` the deal's displayed `amount_usd` becomes the verified figure and
+  `amount_source = 'verified'`; otherwise the normal rule applies and the deal stays flagged.
+  The latest verification per deal wins. The file is reloaded into the `amount_verifications`
+  table whenever the database is opened.
+- **Workflow:**
+  ```powershell
+  python scripts/verify_amounts.py status
+  python scripts/verify_amounts.py todo --limit 100 --out $env:TEMP	odo.csv   # outside the repo
+  # look each deal up (company + round + year), fill a results CSV, then:
+  python scripts/verify_amounts.py add results.csv                             # appends + rebuilds deals
+  ```
+- **UI:** Reconciliation page → **Verified amounts** tab (original amounts per source, verified
+  amount, confidence, clickable source link).
+
+---
+
 ## Database tables
 
 One DuckDB file (`data/reconciliation.duckdb`, configurable). DDL with column comments is in
@@ -459,9 +493,10 @@ One DuckDB file (`data/reconciliation.duckdb`, configurable). DDL with column co
 | `raw_deals` | yes | every ingested row, untouched except type casting; `raw_record` = all original columns (JSON) |
 | `normalized_deals` | yes | common deal schema + matching keys + `included` / `drop_reason` |
 | `match_candidates` | yes | candidate pairs: 6 feature scores, `total_score`, `algo_status`, `status` (auto_merged / needs_review / rejected / confirmed), `reason` |
-| `deals` | yes | `deal_id, company_id, round_type, amount_usd, amount_disclosed, amount_source, close_date, date_source, date_diff_days, lead_investors, investors, source_coverage, primary_sub_industry_id`†, `secondary_tags`† |
+| `deals` | yes | `deal_id, company_id, round_type, amount_usd, amount_disclosed, amount_source, amount_diff_pct, amount_conflict, verified_amount_usd, verification_confidence, verification_url, verification_source, close_date, date_source, date_diff_days, lead_investors, investors, source_coverage, primary_sub_industry_id`†, `secondary_tags`† |
 | `deal_sources` | yes | links each deal to its source rows, keeping each source's own date, amount, round and category |
 | `companies` | yes | `company_id, canonical_name, website_domain, primary_sub_industry_id`†, `secondary_tags`†, plus deal stats |
+| `amount_verifications` | from CSV | web-verified amounts; reloaded from the committed `data/amount_verifications.csv` on every open |
 | `review_log` | **never** | every manual decision with timestamp and note; mirrored to the committed `data/review_decisions.csv` |
 | `taxonomy` | **never** | 4-level GICS-style hierarchy (sector > industry group > industry > sub-industry); empty for now |
 | `category_crosswalk` | **never** | raw source label → `sub_industry_id`; empty for now |

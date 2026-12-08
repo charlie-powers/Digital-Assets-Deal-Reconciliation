@@ -69,9 +69,13 @@ def pct(x: float) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--enable", action="append", default=[], metavar="SECTION",
+                    help="switch on a matching.yaml section for this run only, e.g. --enable broad_auto_merge")
     args = ap.parse_args()
 
     base = load_config(data_source="sample")
+    for section in args.enable:
+        base.matching[section] = {**(base.matching.get(section) or {}), "enabled": True}
     tmp = Path(tempfile.mkdtemp(prefix="dealrecon_acc_"))
     cfg = replace(base, database=tmp / "accuracy.duckdb", parquet_dir=tmp / "parquet", review_decisions=None)
     summary = run_all(cfg)

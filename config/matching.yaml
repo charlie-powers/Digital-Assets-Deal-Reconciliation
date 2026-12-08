@@ -95,6 +95,31 @@ round_adjacent: []
 # their base round. (Set per pass below.)
 round_wildcards: {}
 
+# BROAD AUTO-MERGE (both passes). PROPOSED, OFF until approved.
+# Same company (same website domain, or name similarity >= the minimum when a
+# domain is missing on a side) + compatible round + dates within the gap. The
+# amount does not block the merge; deals whose amounts differ by more than
+# amount_conflict_pct are flagged deals.amount_conflict.
+# Compatible: same normalized round; unknown on a side (both sides too, if
+# allow_both_unknown); labels in `adjacent`; a `wildcards` label vs a stage round.
+# Never: two different known stages (seed vs series A), or an extension/tranche.
+# one_to_one: if a row has more than one such candidate, all of them go to review.
+broad_auto_merge:
+  enabled: false
+  max_date_gap_days: 120              # same normalized round on both sides
+  loose_round_max_date_gap_days: 30   # unknown / adjacent / wildcard rounds
+  name_similarity_min_without_domain: 95
+  allow_both_unknown: true
+  one_to_one: true
+  adjacent: [[pre-seed, seed]]
+  wildcards:
+    labels: [strategic, token sale]
+    compatible_with: [pre-seed, seed, series A, series B, series C, series D, series E, series F, series G+]
+
+# Merged deals whose source amounts differ by more than this (%) get
+# deals.amount_conflict = true (candidates for amount verification).
+amount_conflict_pct: 15
+
 # Auto-merge pairs whose normalized name, website domain, round type, date and
 # amount are ALL identical (both amounts undisclosed / both websites missing count
 # as identical). Overrides the review-only rules for unknown rounds and extensions,
@@ -110,6 +135,9 @@ pass_overrides:
     review: {max_date_gap_days: 90}
     # A source listing the same deal twice, field for field.
     exact_duplicate_auto_merge: true
+    broad_auto_merge:
+      # keep the 90-day within-source cap
+      max_date_gap_days: 90
   cross_source:
     relaxed_auto_merge: {enabled: true}
     round_adjacent:

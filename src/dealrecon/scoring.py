@@ -19,6 +19,13 @@ Decision order (first match wins) -- "same company != same deal":
   3c AUTO    exact_duplicate_auto_merge (if enabled): normalized name, website domain,
              round (incl. base / extension), date and amount all identical (both
              undisclosed counts as identical; both websites missing too)
+  3d AUTO    broad_auto_merge (if enabled; both passes): same company (same website
+             domain, or name similarity >= name_similarity_min_without_domain when a
+             domain is missing) + compatible round (same, unknown, pre-seed ~ seed,
+             strategic / token sale vs a stage round; never two different known
+             stages, never an extension) + dates within max_date_gap_days. The amount
+             is ignored (a big difference is flagged later as deals.amount_conflict).
+             one_to_one: a row with several such candidates goes to review instead.
   4. REVIEW  plausibly the same company (domain match or name similarity >=
              review.min_name_similarity) AND total >= review.min_total_score
              -> this is where extensions, tranches and blank round types land
@@ -39,6 +46,8 @@ from rapidfuzz.process import cpdist
 
 FEATURES = ["domain", "name", "round", "date", "amount", "investors"]
 UNKNOWN = "unknown"
+AMBIGUOUS_REASON = ("several possible matches for one of these rows (same company, close dates) - "
+                    "pick the right one")
 
 
 def _jaccard(a: Any, b: Any) -> float:
@@ -131,6 +140,7 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     out["amount_diff_pct"] = (1.0 - ratio) * 100.0
 
     # --- round exceptions to the "different rounds" hard rule (per pass, matching.yaml)
+    rel_base = rel.copy()
     rel, review_only, adj_fail = _round_exceptions(out, rel, gap, mcfg)
     out["round_relation"] = rel
     out["score_round"] = pd.Series(rel, index=out.index).map(lambda r: rs.get(r, 0.5)).astype(float)
@@ -184,13 +194,93 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     review_far = (gap > float(review_gap)).to_numpy() if review_gap is not None else np.zeros(len(out), bool)
     review_ok = plausible & (out["total_score"] >= float(review["min_total_score"])) & ~review_far
 
+    broad = np.zeros(len(out), dtype=bool)
+    ambiguous = np.zeros(len(out), dtype=bool)
+    bcfg = mcfg.get("broad_auto_merge") or {}
+    if bcfg.get("enabled"):
+        eligible, compat_rel = _broad_eligible(out, rel_base, gap, dom_eq.to_numpy(), has_dom.to_numpy(),
+                                               name_sim, bcfg)
+        if bcfg.get("one_to_one", True):
+            ambiguous = eligible & ~auto_ok.to_numpy() & _has_rival(out, eligible | auto_ok.to_numpy())
+        broad = eligible & ~ambiguous & ~auto_ok.to_numpy()
+        out["broad_eligible"] = eligible
+        out["broad_rule"] = broad
+        # compatible under this rule -> not a round conflict any more
+        rel = np.where(eligible & (rel == "conflict"), compat_rel, rel)
+        out["round_relation"] = rel
+        is_conflict = rel == "conflict"
+        auto_ok = auto_ok | broad
+        review_ok = review_ok | (ambiguous & ~auto_ok.to_numpy())   # ambiguous -> review, never rejected
+
     status = np.select([is_conflict, too_far, auto_ok, review_ok],
                        ["rejected", "rejected", "auto_merged", "needs_review"], default="rejected")
     out["algo_status"] = status
     out["status"] = status
     out["reason"] = _reasons(out, status, rel, too_far, dom_conflict.to_numpy(), same_company.to_numpy(),
-                             plausible.to_numpy(), mcfg, relaxed, review_far, adj_fail, exact)
+                             plausible.to_numpy(), mcfg, relaxed, review_far, adj_fail, exact, broad, ambiguous)
     return out
+
+
+def _broad_eligible(out: pd.DataFrame, rel_base: np.ndarray, gap: pd.Series, dom_eq: np.ndarray,
+                    has_dom: np.ndarray, name_sim: np.ndarray, bcfg: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
+    """Pairs the broad rule would merge before the one-to-one check, and the relation
+    label to show for pairs that were a plain round conflict (adjacent / wildcard)."""
+    na, nb = out["round_type_normalized_a"].to_numpy(), out["round_type_normalized_b"].to_numpy()
+    ext = (out["is_extension_a"].astype(bool) | out["is_extension_b"].astype(bool)).to_numpy()
+    same_company = dom_eq | (~has_dom & (name_sim >= float(bcfg.get("name_similarity_min_without_domain", 95))))
+    unknown = rel_base == "unknown"
+    if not bcfg.get("allow_both_unknown", True):
+        unknown &= ~((na == UNKNOWN) & (nb == UNKNOWN))
+    groups = [set(g) for g in bcfg.get("adjacent") or []]
+    adj = ~ext & np.array([x != y and any({x, y} <= g for g in groups) for x, y in zip(na, nb)], dtype=bool)
+    wild = bcfg.get("wildcards") or {}
+    wl, stages = set(wild.get("labels") or []), set(wild.get("compatible_with") or [])
+    wc = ~ext & np.array([(x in wl and y in stages) or (y in wl and x in stages) for x, y in zip(na, nb)], dtype=bool)
+    same = rel_base == "same"
+    compatible = same | unknown | adj | wc
+    gap_v = gap.to_numpy(dtype=float, na_value=np.inf)
+    loose_gap = float(bcfg.get("loose_round_max_date_gap_days", bcfg.get("max_date_gap_days", 120)))
+    within = np.where(same, gap_v <= float(bcfg.get("max_date_gap_days", 120)), gap_v <= loose_gap)
+    compat_rel = np.where(adj, "adjacent", np.where(wc, "wildcard", "same"))
+    ok = same_company & compatible & within
+    limit = bcfg.get("max_amount_diff_pct_both_disclosed")
+    if limit is not None:   # e.g. one source listing two different amounts = probably two raises
+        diff = out["amount_diff_pct"].to_numpy(dtype=float, na_value=np.nan) if "amount_diff_pct" in out             else np.full(len(out), np.nan)
+        ok &= ~(diff > float(limit))
+    return ok, compat_rel
+
+
+def _row_ids(out: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    for ca, cb in (("id_a", "id_b"), ("source_row_id_a", "source_row_id_b")):
+        if ca in out and cb in out:
+            return out[ca].astype(str).to_numpy(), out[cb].astype(str).to_numpy()
+    n = len(out)                                    # no ids (unit tests): every row is unique
+    return np.arange(n).astype(str), (np.arange(n) + n).astype(str)
+
+
+def _has_rival(out: pd.DataFrame, eligible: np.ndarray) -> np.ndarray:
+    """True where either row of a pair has more than one eligible partner."""
+    a, b = _row_ids(out)
+    ea, eb = a[eligible], b[eligible]
+    counts = pd.Series(np.concatenate([ea, eb])).value_counts()
+    return np.array([counts.get(x, 0) > 1 or counts.get(y, 0) > 1 for x, y in zip(a, b)], dtype=bool)
+
+
+def enforce_one_to_one(scored: pd.DataFrame) -> pd.DataFrame:
+    """Run after both passes are scored: a broad auto-merge whose row also has another
+    possible match in the OTHER pass (e.g. two Block rows near one PitchBook row: one
+    within-source pair, one cross-source pair) goes to review instead of guessing."""
+    if "broad_rule" not in scored or not scored["broad_rule"].fillna(False).any():
+        return scored
+    broad = scored["broad_rule"].fillna(False).to_numpy(dtype=bool)
+    candidates = scored["broad_eligible"].fillna(False).to_numpy(dtype=bool) | (scored["algo_status"] == "auto_merged").to_numpy()
+    demote = broad & _has_rival(scored, candidates)
+    if demote.any():
+        scored = scored.copy()
+        scored.loc[demote, ["algo_status", "status"]] = "needs_review"
+        scored.loc[demote, "broad_rule"] = False
+        scored.loc[demote, "reason"] = AMBIGUOUS_REASON
+    return scored
 
 
 def _exact_duplicates(out: pd.DataFrame, gap: pd.Series) -> np.ndarray:
@@ -261,7 +351,8 @@ def _reasons(out: pd.DataFrame, status: np.ndarray, rel: np.ndarray, too_far: np
              dom_conflict: np.ndarray, same_company: np.ndarray, plausible: np.ndarray,
              mcfg: dict[str, Any], relaxed: np.ndarray | None = None,
              review_far: np.ndarray | None = None, adj_fail: np.ndarray | None = None,
-             exact: np.ndarray | None = None) -> list[str]:
+             exact: np.ndarray | None = None, broad: np.ndarray | None = None,
+             ambiguous: np.ndarray | None = None) -> list[str]:
     """Human-readable explanation for each pair's routing (shown in the review queue)."""
     auto = mcfg["auto_merge"]
     max_gap = mcfg["hard_rules"]["max_date_gap_days"]
@@ -283,6 +374,15 @@ def _reasons(out: pd.DataFrame, status: np.ndarray, rel: np.ndarray, too_far: np
             continue
         if st == "auto_merged" and exact is not None and exact[i]:
             reasons.append("exact duplicate: name, website, round, date and amount identical")
+            continue
+        if st == "auto_merged" and broad is not None and broad[i]:
+            how = "same website" if row.score_domain == 1 else f"name {100 * row.score_name:.0f}/100, no website"
+            amt = ("" if pd.isna(row.amount_diff_pct) or row.amount_diff_pct <= mcfg.get("amount_conflict_pct", 15)
+                   else f"; amounts differ {row.amount_diff_pct:.0f}% (amount conflict)")
+            reasons.append(f"broad auto-merge: {how}, {rel[i]} rounds, {row.date_gap_days} days apart{amt}")
+            continue
+        if ambiguous is not None and ambiguous[i] and st == "needs_review":
+            reasons.append(AMBIGUOUS_REASON)
             continue
         if st == "auto_merged" and relaxed is not None and relaxed[i]:
             what = ("amount undisclosed" if pd.isna(row.amount_diff_pct)

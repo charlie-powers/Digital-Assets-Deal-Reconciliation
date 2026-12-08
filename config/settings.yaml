@@ -33,6 +33,9 @@ paths:
   # is opened, decisions in this file that the database lacks are loaded, so a fresh
   # setup re-applies all prior review work. Set to null to disable.
   review_decisions: data/review_decisions.csv
+  # Web-verified deal amounts (COMMITTED). Opaque row id + public web source only.
+  # Reloaded into the amount_verifications table whenever the database is opened.
+  amount_verifications: data/amount_verifications.csv
 
 ingest:
   # Deals below this size (USD) are excluded from matching. Rows are still kept in

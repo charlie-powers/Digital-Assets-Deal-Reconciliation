@@ -106,4 +106,5 @@ def tiny_cfg(cfg, tmp_path):
          "Deal Type": "Corporate", "Deal Size": "13.00", "Website": "baz.com"},
     ])
     return replace(cfg, sample_dir=sample, parquet_dir=tmp_path / "parquet",
-                   database=tmp_path / "test.duckdb", review_decisions=tmp_path / "review_decisions.csv")
+                   database=tmp_path / "test.duckdb", review_decisions=tmp_path / "review_decisions.csv",
+                   amount_verifications=tmp_path / "amount_verifications.csv")

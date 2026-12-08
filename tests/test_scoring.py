@@ -1,6 +1,9 @@
 """Matching rules. Most important: same company != same deal."""
 
-from dealrecon.scoring import score_pairs
+import pandas as pd
+
+from dealrecon.config import deep_merge
+from dealrecon.scoring import enforce_one_to_one, score_pairs
 
 FOO = {"name": "Foo Labs", "domain": "foo.xyz", "investors": "Halcyon Ventures"}
 
@@ -216,3 +219,90 @@ def test_within_source_exact_duplicates_auto_merge(cfg, make_pair):
     # cross-source pairs are not covered by this rule
     st, r = pass_status(cfg, make_pair, "cross_source", row, dict(row))
     assert not r["reason"].startswith("exact duplicate")
+
+
+# ---- broad auto-merge (matching.yaml -> broad_auto_merge) ---------------------
+
+def broad_cfg(cfg, match_pass):
+    return deep_merge(cfg.matching_for_pass(match_pass), {"broad_auto_merge": {"enabled": True}})
+
+
+def broad_status(cfg, make_pair, match_pass, a, b):
+    out = score_pairs(make_pair(a, b), broad_cfg(cfg, match_pass))
+    return out.iloc[0]["status"], out.iloc[0]
+
+
+def test_broad_rule_is_off_by_default(cfg):
+    assert not (cfg.matching.get("broad_auto_merge") or {}).get("enabled")
+
+
+def test_broad_same_round_within_120_days_merges_despite_amounts(cfg, make_pair):
+    a = {**FOO, "round": "Series B", "date": "2021-03-01", "amount": 20_000_000}
+    b = {**FOO, "round": "Series B", "date": "2021-06-20", "amount": 30_000_000}   # 111 days, 33% apart
+    st, row = broad_status(cfg, make_pair, "cross_source", a, b)
+    assert st == "auto_merged", row["reason"]
+    assert "broad auto-merge" in row["reason"] and "amount conflict" in row["reason"]
+    assert pass_status(cfg, make_pair, "cross_source", a, b)[0] != "auto_merged"   # rule off -> no
+
+
+def test_broad_never_merges_two_different_known_stages(cfg, make_pair):
+    for ra, rb in [("Seed", "Series A"), ("Series A", "Series B")]:
+        st, _ = broad_status(cfg, make_pair, "cross_source",
+                             {**FOO, "round": ra, "date": "2021-03-01"}, {**FOO, "round": rb, "date": "2021-03-05"})
+        assert st != "auto_merged", (ra, rb)
+
+
+def test_broad_extension_stays_in_review(cfg, make_pair):
+    st, _ = broad_status(cfg, make_pair, "cross_source",
+                         {**FOO, "round": "Series A", "date": "2021-06-01"},
+                         {**FOO, "round": "Series A-1", "date": "2021-06-03"})
+    assert st == "needs_review"
+
+
+def test_broad_loose_rounds_only_within_30_days(cfg, make_pair):
+    a = {**FOO, "round": "Seed", "date": "2021-03-01", "amount": 4_000_000}
+    near = {**FOO, "round": "", "date": "2021-03-20", "amount": 9_000_000}
+    far = {**FOO, "round": "", "date": "2021-05-10", "amount": 4_000_000}     # 70 days
+    assert broad_status(cfg, make_pair, "cross_source", a, near)[0] == "auto_merged"
+    assert broad_status(cfg, make_pair, "cross_source", a, far)[0] != "auto_merged"
+    for ra, rb in [("Pre-Seed", "Seed"), ("Strategic", "Series A")]:
+        st, row = broad_status(cfg, make_pair, "cross_source", {**FOO, "round": ra, "date": "2021-03-01"},
+                               {**FOO, "round": rb, "date": "2021-03-15"})
+        assert st == "auto_merged", (ra, rb, row["reason"])
+
+
+def test_broad_needs_same_site_or_95_name_without_site(cfg, make_pair):
+    a = {**FOO, "round": "Seed", "date": "2021-03-01"}
+    other_site = {**FOO, "domain": "foo-labs.io", "round": "Seed", "date": "2021-03-02"}
+    assert broad_status(cfg, make_pair, "cross_source", a, other_site)[0] != "auto_merged"
+    no_site = {"name": "Foo Labs", "round": "Seed", "date": "2021-04-01"}
+    st, row = broad_status(cfg, make_pair, "cross_source", {**no_site, "date": "2021-03-01"}, no_site)
+    assert st == "auto_merged", row["reason"]
+
+
+def test_broad_within_source_keeps_90_day_cap(cfg, make_pair):
+    a = {**FOO, "round": "Seed", "date": "2021-03-01"}
+    assert broad_status(cfg, make_pair, "within_source", a, {**a, "date": "2021-05-20"})[0] == "auto_merged"
+    assert broad_status(cfg, make_pair, "within_source", a, {**a, "date": "2021-06-20"})[0] == "rejected"
+
+
+def test_broad_one_to_one_sends_ambiguous_rows_to_review(cfg, make_pair):
+    a = {**FOO, "round": "Seed", "date": "2021-03-01", "amount": 4_000_000}   # amounts differ: broad rule only
+    b = {**a, "amount": 7_000_000}
+    df = pd.concat([make_pair(a, {**b, "date": "2021-03-10"}), make_pair(a, {**b, "date": "2021-04-01"})],
+                   ignore_index=True)
+    df["id_a"], df["id_b"] = ["pb:1", "pb:1"], ["block:1", "block:2"]
+    out = score_pairs(df, broad_cfg(cfg, "cross_source"))
+    assert list(out["status"]) == ["needs_review", "needs_review"], list(out["reason"])
+    assert "several possible matches" in out.iloc[0]["reason"]
+
+
+def test_one_to_one_also_checks_across_passes(cfg, make_pair):
+    # Two Block rows near one PitchBook row: one within-source pair + one cross-source pair.
+    a = {**FOO, "round": "Seed", "date": "2021-03-01", "amount": 4_000_000}
+    within = make_pair(a, {**a, "date": "2021-03-20", "amount": 7_000_000}).assign(id_a="block:1", id_b="block:2")
+    cross = make_pair(a, {**a, "date": "2021-03-05", "amount": 7_000_000}).assign(id_a="block:1", id_b="pb:1")
+    scored = pd.concat([score_pairs(within, broad_cfg(cfg, "within_source")),
+                        score_pairs(cross, broad_cfg(cfg, "cross_source"))], ignore_index=True)
+    assert set(scored["status"]) == {"auto_merged"}            # each pass alone sees no rival
+    assert set(enforce_one_to_one(scored)["status"]) == {"needs_review"}

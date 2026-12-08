@@ -23,7 +23,7 @@ from dealrecon.clustering import preview_merged_date
 from dealrecon.config import load_config
 from dealrecon.db import connect, connection
 from dealrecon.pipeline import run_all
-from dealrecon.queries import (DealFilters, date_discrepancies, deals_table, filter_options, has_data,
+from dealrecon.queries import (DealFilters, amount_checks, date_discrepancies, deals_table, filter_options, has_data,
                                ingest_log, pair_detail, recent_decisions, review_queue, summary_stats)
 from dealrecon.review import record_decision
 
@@ -269,9 +269,9 @@ try:
         f.amount_max_usd = hi * 1e6 if hi < amax else None
 
     # ----------------------------------------------------------------------- 3. tabs
-    t_review, t_matched, t_block, t_pb, t_dates, t_log = st.tabs(
+    t_review, t_matched, t_block, t_pb, t_dates, t_verified, t_log = st.tabs(
         [f"Review queue ({s['needs_review']:,})", "Matched", "Block-only", "PitchBook-only",
-         "Date discrepancies", "Decisions"])
+         "Date discrepancies", "Verified amounts", "Decisions"])
 
     with t_review:
         queue = review_queue(con, f)              # highest score first
@@ -352,6 +352,39 @@ try:
         show_deals(date_discrepancies(con, f), "date_discrepancies",
                    ["deal_id", "company_name", "round_type", "date_diff_days", "close_date", "date_source",
                     "block_date", "pitchbook_date", "block_amount", "pitchbook_amount", "amount_diff_pct"])
+
+    with t_verified:
+        checks = amount_checks(con)
+        done = checks[checks["verification_confidence"].notna()]
+        n_conf = int(checks["amount_conflict"].sum())
+        st.caption(f"Deals whose amount needs a web check: **{len(checks):,}** "
+                   f"({n_conf:,} with conflicting source amounts, {len(checks) - n_conf:,} Block-only with no "
+                   f"amount). Verified so far: **{len(done):,}**. Source amounts are never changed; the deal's "
+                   "amount uses the verified figure only at high / medium confidence.")
+        show_all = st.toggle("Include deals not yet verified", value=False, key="verified_show_all")
+        vdf = checks if show_all else done
+        if vdf.empty:
+            st.info("No verified amounts yet." if not show_all else "No deals need an amount check.")
+        else:
+            vview = vdf.copy()
+            for c in ("amount_usd", "verified_amount_usd"):
+                vview[c] = vview[c] / 1e6
+            vview = vview[["company_name", "round_type", "close_date", "reason", "block_amounts_m",
+                           "pitchbook_amounts_m", "verified_amount_usd", "verification_confidence",
+                           "verification_source", "verification_url", "amount_usd", "amount_source", "deal_id"]]
+            st.dataframe(vview, use_container_width=True, hide_index=True, column_config={
+                "close_date": st.column_config.DateColumn("Close date"),
+                "block_amounts_m": st.column_config.TextColumn("Block ($M)"),
+                "pitchbook_amounts_m": st.column_config.TextColumn("PitchBook ($M)"),
+                "verified_amount_usd": st.column_config.NumberColumn("Verified ($M)", format="%.2f"),
+                "verification_confidence": st.column_config.TextColumn("Confidence"),
+                "verification_source": st.column_config.TextColumn("Source"),
+                "verification_url": st.column_config.LinkColumn("Source link", display_text="open"),
+                "amount_usd": st.column_config.NumberColumn("Shown amount ($M)", format="%.2f"),
+                "amount_source": st.column_config.TextColumn("Shown from"),
+            })
+            st.download_button("Download CSV", vdf.to_csv(index=False).encode("utf-8"), "verified_amounts.csv",
+                               "text/csv", key="dl_verified")
 
     with t_log:
         log_df = recent_decisions(con)
