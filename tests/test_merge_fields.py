@@ -2,6 +2,7 @@
 
 import duckdb
 import pandas as pd
+import pytest
 
 from dealrecon.clustering import merge_fields
 from dealrecon.db import connection
@@ -81,3 +82,63 @@ def test_manual_amount_on_match_overrides_everything(tiny_cfg):
     src = con.execute("SELECT amount_usd FROM deal_sources WHERE source_row_id = ?", [a]).fetchone()[0]
     con.close()
     assert d == (12_340_000, "manual") and src != 12_340_000     # source amounts untouched
+
+
+def test_round_override_beats_most_specific():
+    rows = [row("block", "b1", round_type_normalized="strategic"),
+            row("pitchbook", "p1", round_type_normalized="series A")]
+    assert merge_fields(rows, PRIO)["round_type"] == "series A"
+    assert merge_fields(rows, PRIO)["round_source"] == "rule"
+    pick_b = {"b1": {"at": pd.Timestamp("2026-01-01"), "from_row": "b1", "typed": None}}
+    m = merge_fields(rows, PRIO, round_ovr=pick_b)
+    assert m["round_type"] == "strategic" and m["round_source"] == "manual"
+    newer_typed = {**pick_b, "p1": {"at": pd.Timestamp("2026-02-01"), "from_row": None, "typed": "seed"}}
+    assert merge_fields(rows, PRIO, round_ovr=newer_typed)["round_type"] == "seed"     # latest wins
+
+
+def _baz_pair(cfg):
+    con = duckdb.connect(str(cfg.database), read_only=True)
+    try:
+        return con.execute("""SELECT m.pair_id, m.source_row_id_a, m.source_row_id_b FROM match_candidates m
+                              JOIN normalized_deals x ON x.source_row_id = m.source_row_id_a
+                              JOIN normalized_deals y ON y.source_row_id = m.source_row_id_b
+                              WHERE x.company_name LIKE 'Baz%' AND y.company_name LIKE 'Baz%'""").fetchone()
+    finally:
+        con.close()
+
+
+def _deal_round(cfg, rid):
+    con = duckdb.connect(str(cfg.database), read_only=True)
+    try:
+        return con.execute("""SELECT d.round_type FROM deals d JOIN deal_sources s USING (deal_id)
+                              WHERE s.source_row_id = ?""", [rid]).fetchone()[0]
+    finally:
+        con.close()
+
+
+def test_round_override_on_match_persists_and_undo_drops_it(tiny_cfg):
+    run_all(tiny_cfg)
+    pid, a, b = _baz_pair(tiny_cfg)
+    with connection(tiny_cfg) as con:
+        record_decision(con, tiny_cfg, pid, "confirmed", round_typed="Series A")
+    run_all(tiny_cfg)                                   # survives a full rerun (CSV round-trip)
+    assert _deal_round(tiny_cfg, a) == "Series A"
+    df = pd.read_csv(tiny_cfg.review_decisions, dtype=str, keep_default_na=False)
+    assert df["round_typed"].tolist() == ["Series A"] and df["round_from_row"].tolist() == [""]
+    with connection(tiny_cfg) as con:
+        record_decision(con, tiny_cfg, pid, "confirmed", round_from_row=a)
+    assert _deal_round(tiny_cfg, a) == "strategic"      # newer decision: A's (Block) round
+    with connection(tiny_cfg) as con:
+        record_decision(con, tiny_cfg, pid, "reset")
+    assert _deal_round(tiny_cfg, a) == "strategic"      # undo: back to separate deals
+    assert _deal_round(tiny_cfg, a) is not None
+
+
+def test_round_override_only_on_confirm_with_pair_rows(tiny_cfg):
+    run_all(tiny_cfg)
+    pid, a, b = _baz_pair(tiny_cfg)
+    with connection(tiny_cfg) as con:
+        with pytest.raises(ValueError):
+            record_decision(con, tiny_cfg, pid, "rejected", round_typed="seed")
+        with pytest.raises(ValueError):
+            record_decision(con, tiny_cfg, pid, "confirmed", round_from_row="block:not-in-pair")

@@ -32,6 +32,7 @@ sources:
       description: Description
       deal_status: null
     category_columns: [Category]
+    master_category: Category
     amount_multiplier: 1
     date_format: "%Y-%m-%d"
     ignore_columns: [Other Investors, Country]
@@ -58,6 +59,7 @@ sources:
       description: Description
       deal_status: null
     category_columns: [Primary Industry Code]
+    master_category: Primary Industry Code
     amount_multiplier: 1000000
     date_format: "%d-%b-%Y"
     ignore_columns: [Company ID, Deal Status, Investors, HQ Location]

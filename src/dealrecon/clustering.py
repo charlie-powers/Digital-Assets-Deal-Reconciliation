@@ -17,9 +17,10 @@ DEALS
                   > web-verified high/medium > PitchBook > Block
     company_name  the PitchBook name if a PitchBook row is in the deal, else the longest
                   name that is not truncated (ends in "..." or an ellipsis character)
-    round_type    the most specific: a known stage (pre-seed .. series G+) beats other
-                  labels (token sale...), which beat strategic, which beats unknown/blank;
-                  ties -> source priority
+    round_type    a reviewer's round override (Match with "keep A's / B's round" or a typed
+                  round; latest decision wins) > the most specific: a known stage
+                  (pre-seed .. series G+) beats other labels (token sale...), which beat
+                  strategic, which beats unknown/blank; ties -> source priority
     investors     lead and other investors: union of all rows, de-duplicated on the
                   normalized investor name
     categories    every source's own category kept, unmerged (deals.source_categories)
@@ -173,6 +174,41 @@ def date_overrides(con: duckdb.DuckDBPyConnection) -> dict[str, Any]:
     return {rid: at for rid, at in rows}
 
 
+def round_overrides(con: duckdb.DuckDBPyConnection) -> dict[str, dict[str, Any]]:
+    """source_row_id -> {at, from_row, typed} for both rows of every pair whose latest
+    decision is a confirm with a round override (an undo or a later reject drops it)."""
+    rows = con.execute("""
+        SELECT source_row_id_a, source_row_id_b, decided_at, round_from_row, round_typed FROM (
+            SELECT *, row_number() OVER (PARTITION BY source_row_id_a, source_row_id_b
+                                         ORDER BY decided_at DESC, review_id DESC) AS rn
+            FROM review_log WHERE decision IN ('confirmed', 'rejected', 'reset')
+        ) WHERE rn = 1 AND decision = 'confirmed'
+          AND (round_from_row IS NOT NULL OR round_typed IS NOT NULL)
+    """).fetchall()
+    out: dict[str, dict[str, Any]] = {}
+    for a, b, at, from_row, typed in rows:
+        o = {"at": at, "from_row": from_row, "typed": typed}
+        for rid in (a, b):
+            if rid not in out or pd.Timestamp(at) > pd.Timestamp(out[rid]["at"]):
+                out[rid] = o
+    return out
+
+
+def _pick_round_override(rows: list[dict], round_ovr: dict[str, dict] | None) -> tuple[Any, Any] | None:
+    """(round_type, is_extension) from the latest reviewer override touching the deal, or None."""
+    found = [round_ovr[r["source_row_id"]] for r in rows if round_ovr and r["source_row_id"] in round_ovr]
+    if not found:
+        return None
+    o = max(found, key=lambda o: pd.Timestamp(o["at"]))
+    if o.get("typed"):
+        return o["typed"], False
+    row = next((r for r in rows if r["source_row_id"] == o.get("from_row")), None)
+    if row is None:
+        return None
+    rnd = row.get("round_type_normalized")
+    return (rnd if _present(rnd) else UNKNOWN), bool(row.get("is_extension")) if _present(row.get("is_extension")) else False
+
+
 def pick_close_date(rows: list[dict], prio: dict[str, int],
                     overrides: dict[str, Any] | None = None) -> tuple[Any, str, str]:
     """(close_date, date_source, rule in words) for one deal's source rows.
@@ -234,7 +270,7 @@ def _pick_verification(rows: list[dict], verifs: dict[str, dict]) -> tuple[dict 
 
 def merge_fields(rows: list[dict], prio: dict[str, int], verifs: dict[str, dict] | None = None,
                  overrides: dict[str, Any] | None = None, norm: Normalizer | None = None,
-                 stages: list[str] | None = None) -> dict[str, Any]:
+                 stages: list[str] | None = None, round_ovr: dict[str, dict] | None = None) -> dict[str, Any]:
     """Merged values for one deal's source rows (see module docstring). Used by
     build_deals_and_companies and the review-card preview, so every merge follows
     the same rules."""
@@ -255,10 +291,16 @@ def merge_fields(rows: list[dict], prio: dict[str, int], verifs: dict[str, dict]
         if _present(c) and str(c).strip() and f"{r['source']}: {c}" not in cats:
             cats.append(f"{r['source']}: {c}")
     rnd = rnd_row.get("round_type_normalized")
+    rnd = rnd if _present(rnd) else UNKNOWN
+    is_ext = bool(rnd_row.get("is_extension")) if _present(rnd_row.get("is_extension")) else False
+    round_source = "rule"
+    if (ovr := _pick_round_override(g, round_ovr)) is not None:
+        (rnd, is_ext), round_source = ovr, "manual"
     out = {
         "company_name": _pick_name(g),
-        "round_type": rnd if _present(rnd) else UNKNOWN,
-        "is_extension": bool(rnd_row.get("is_extension")) if _present(rnd_row.get("is_extension")) else False,
+        "round_type": rnd,
+        "is_extension": is_ext,
+        "round_source": round_source,
         "amount_usd": amount_usd,
         "amount_source": amount_source,
         "close_date": close_date,
@@ -279,9 +321,10 @@ def _stages(cfg: AppConfig) -> list[str]:
 
 
 def preview_merge(con: duckdb.DuckDBPyConnection, cfg: AppConfig, row_a: str, row_b: str,
-                  date_from_row: str | None = None, manual_amount: float | None = None) -> dict[str, Any]:
+                  date_from_row: str | None = None, manual_amount: float | None = None,
+                  round_from_row: str | None = None, round_typed: str | None = None) -> dict[str, Any]:
     """merge_fields() for what a Match on (row_a, row_b) would produce: the union of both
-    rows' current deals, existing overrides, plus the optional new date / amount."""
+    rows' current deals, existing overrides, plus the optional new date / amount / round."""
     cols = ("source, source_row_id, company_name, round_type_normalized, is_extension, amount_usd, "
             "close_date, announce_date, lead_investors, investors, source_category")
     rows = con.execute(f"""
@@ -297,8 +340,13 @@ def preview_merge(con: duckdb.DuckDBPyConnection, cfg: AppConfig, row_a: str, ro
     if manual_amount is not None:
         verifs = {**verifs, row_a: {"confidence": MANUAL, "verified_amount_usd": float(manual_amount),
                                     "verified_at": pd.Timestamp.max, "source_url": None, "source_name": "Reviewer"}}
+    rovr = round_overrides(con)
+    typed = (round_typed or "").strip() or None
+    if typed or round_from_row:
+        o = {"at": pd.Timestamp.max, "from_row": None if typed else round_from_row, "typed": typed}
+        rovr = {**rovr, row_a: o, row_b: o}
     prio = {s: i for i, s in enumerate(cfg.source_priority)}
-    return merge_fields(rows, prio, verifs, overrides, Normalizer(cfg.normalization), _stages(cfg))
+    return merge_fields(rows, prio, verifs, overrides, Normalizer(cfg.normalization), _stages(cfg), rovr)
 
 
 def preview_merged_date(con: duckdb.DuckDBPyConnection, cfg: AppConfig, row_a: str, row_b: str,
@@ -346,6 +394,7 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
     present = _present
     overrides = date_overrides(con)
     verifs = latest_verifications(con)
+    rovr = round_overrides(con)
     stages = _stages(cfg)
     conflict_pct = float(cfg.matching.get("amount_conflict_pct", 15))
 
@@ -364,7 +413,7 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
         i = j
 
         deal_id = _hash_id("D", min(r["source_row_id"] for r in g))
-        m = merge_fields(g, prio, verifs, overrides, norm, stages)
+        m = merge_fields(g, prio, verifs, overrides, norm, stages, rovr)
         verif = m["verification"]
         dates = [pd.Timestamp(r["match_date"]) for r in g if present(r["match_date"])]
         amounts = [float(r["amount_usd"]) for r in g if present(r["amount_usd"])]
@@ -474,5 +523,4 @@ def _build_companies(deals: pd.DataFrame, deal_sources: pd.DataFrame,
     companies["primary_sub_industry_id"] = None
     companies["secondary_tags"] = None
     deals = deals.drop(columns=["tmp_company_key"])
-    deals["company_name"] = deals["company_id"].map(canonical)
     return companies.drop(columns=["tmp_company_key"]), deals

@@ -3,7 +3,8 @@
 Sections:
   1. Run ingest + matching (with progress)
   2. Summary stats
-  3. Tabs: Review queue | Matched | Block-only | PitchBook-only | Date discrepancies | Decisions
+  3. Tabs: Review queue | Master list | Matched | Block-only | PitchBook-only | Date discrepancies |
+           Verified amounts | Decisions
 Sidebar filters (year, round type, amount) apply to the queue and all tables.
 
 All SQL lives in dealrecon.queries. All writes go through dealrecon.pipeline / dealrecon.review.
@@ -22,6 +23,11 @@ import streamlit.components.v1 as components
 from dealrecon.clustering import preview_merge
 from dealrecon.config import load_config
 from dealrecon.db import connect, connection
+from dealrecon.master import GROUPS as MASTER_GROUPS
+from dealrecon.master import col as mcol
+from dealrecon.master import export_csv as export_master_csv
+from dealrecon.master import filter_master, group_of, master_list
+from dealrecon.master import summary as master_summary
 from dealrecon.pipeline import run_all
 from dealrecon.queries import (DealFilters, amount_checks, date_discrepancies, deals_table, filter_options, has_data,
                                ingest_log, pair_detail, recent_decisions, review_queue, summary_stats)
@@ -30,6 +36,10 @@ from dealrecon.verifications_file import record_manual_amount
 
 st.set_page_config(page_title="Reconciliation", page_icon=":material/join:", layout="wide")
 HIGHLIGHT = "background-color: rgba(255, 190, 0, 0.30)"
+# Master list column groups (translucent, so they read in light and dark themes)
+GROUP_STYLE = {"consolidation": "background-color: rgba(46, 160, 67, 0.16)",
+               "pitchbook": "background-color: rgba(56, 132, 255, 0.14)",
+               "block": "background-color: rgba(255, 140, 0, 0.14)"}
 
 cfg = load_config()
 st.title("Reconciliation")
@@ -193,12 +203,16 @@ def decide(pid: str, decision: str, next_pid: str | None) -> None:
     note = st.session_state.get(f"note_{pid}")
     keep_date = st.session_state.get(f"datepick_{pid}") if decision == "confirmed" else None
     manual_m = st.session_state.get(f"amount_{pid}") if decision == "confirmed" else None
+    round_pick = st.session_state.get(f"roundpick_{pid}") if decision == "confirmed" else None
+    round_typed = (st.session_state.get(f"round_typed_{pid}") or "").strip() if round_pick == TYPE_ROUND else None
+    round_from = round_pick if round_pick not in (None, TYPE_ROUND) else None
     with connection(cfg) as c:
         if manual_m:   # saved to data/amount_verifications.csv (confidence "manual") before the merge rebuild
             row_a = c.execute("SELECT source_row_id_a FROM match_candidates WHERE pair_id = ?", [pid]).fetchone()[0]
             record_manual_amount(c, cfg.amount_verifications, row_a, manual_m * 1e6,
                                  (st.session_state.get(f"amount_url_{pid}") or "").strip(), note)
-        record_decision(c, cfg, pid, decision, note, rebuild=decision != "skipped", date_from_row=keep_date)
+        record_decision(c, cfg, pid, decision, note, rebuild=decision != "skipped", date_from_row=keep_date,
+                        round_from_row=round_from, round_typed=round_typed or None)
     if decision == "skipped":
         st.session_state.setdefault("skipped", set()).add(pid)
     st.session_state["reviewed_session"] = st.session_state.get("reviewed_session", 0) + 1
@@ -206,6 +220,9 @@ def decide(pid: str, decision: str, next_pid: str | None) -> None:
     st.session_state["last_decision"] = {"confirmed": "Confirmed: deals updated",
                                          "rejected": "Marked as not a match",
                                          "skipped": "Skipped"}[decision]
+
+
+TYPE_ROUND = "__typed__"   # review-card round choice: "type one"
 
 
 # --------------------------------------------------------------------------- 1. run
@@ -280,8 +297,8 @@ try:
         f.amount_max_usd = hi * 1e6 if hi < amax else None
 
     # ----------------------------------------------------------------------- 3. tabs
-    t_review, t_matched, t_block, t_pb, t_dates, t_verified, t_log = st.tabs(
-        [f"Review queue ({s['needs_review']:,})", "Matched", "Block-only", "PitchBook-only",
+    t_review, t_master, t_matched, t_block, t_pb, t_dates, t_verified, t_log = st.tabs(
+        [f"Review queue ({s['needs_review']:,})", "Master list", "Matched", "Block-only", "PitchBook-only",
          "Date discrepancies", "Verified amounts", "Decisions"])
 
     with t_review:
@@ -339,6 +356,22 @@ try:
                                 horizontal=True, key=f"datepick_{pid}",
                                 help="Override the date rule when you've checked the source and the other "
                                      "date is correct. Saved with the decision and re-applied on every rerun.")
+                def side_round(side: dict) -> str:
+                    raw, normed = side.get("round_type"), side.get("round_type_normalized")
+                    raw = raw if isinstance(raw, str) and raw else "no round"
+                    return f"{raw} ({normed})" if isinstance(normed, str) and normed and normed != raw else raw
+
+                round_choices = {None: "Normal rule", side_a["source_row_id"]: f"A's round: {side_round(side_a)}",
+                                 side_b["source_row_id"]: f"B's round: {side_round(side_b)}",
+                                 TYPE_ROUND: "Type one"}
+                rpick = st.radio("Round to keep if you press Match", list(round_choices),
+                                 format_func=round_choices.get, horizontal=True, key=f"roundpick_{pid}",
+                                 help="Override the round rule (most specific stage wins). Saved with the "
+                                      "decision and re-applied on every rerun.")
+                rtyped = None
+                if rpick == TYPE_ROUND:
+                    rtyped = st.text_input("Round (typed)", key=f"round_typed_{pid}",
+                                           placeholder="e.g. series A, seed, strategic").strip() or None
                 ca, cu = st.columns([1, 2])
                 manual_m = ca.number_input("Correct amount ($M)", min_value=0.0, value=None, step=0.1,
                                            format="%.2f", key=f"amount_{pid}",
@@ -347,7 +380,8 @@ try:
                 cu.text_input("Source URL", key=f"amount_url_{pid}", placeholder="https://...",
                               help="Optional link backing the correct amount (saved with it).")
                 mp = preview_merge(con, cfg, side_a["source_row_id"], side_b["source_row_id"], keep,
-                                   manual_m * 1e6 if manual_m else None)
+                                   manual_m * 1e6 if manual_m else None,
+                                   rpick if rpick not in (None, TYPE_ROUND) else None, rtyped)
                 rule = mp["date_rule"]
                 if keep:
                     rule = f"your override: keep {'A' if keep == side_a['source_row_id'] else 'B'}'s date"
@@ -357,7 +391,8 @@ try:
                 st.info(md_safe(
                     f"**If merged:** close_date = **{fmt_value('close_date', mp['close_date'])}** (rule: {rule}) · "
                     f"amount = **{fmt_value('amount_usd', mp['amount_usd'])}** ({amt_rule}) · "
-                    f"name = **{mp['company_name']}** · round = **{mp['round_type']}**"))
+                    f"name = **{mp['company_name']}** · round = **{mp['round_type']}** "
+                    f"({'your override' if mp['round_source'] == 'manual' else 'most specific'})"))
                 st.text_input("Note (optional)", key=f"note_{pid}")
                 b1, b2, b3, _ = st.columns([1, 1, 1, 3])
                 b1.button(BTN_MATCH, type="primary", use_container_width=True,
@@ -367,6 +402,59 @@ try:
                 components.html(KEYBOARD_JS, height=0)
             with st.expander("Whole queue"):
                 st.dataframe(pending, hide_index=True, use_container_width=True)
+
+    with t_master:
+        mdf, mcols = master_list(con, cfg)
+        st.caption("One row per deal. **Consolidation** = the reconciled values (merge rules, verified and "
+                   "manual amounts, your review decisions). **PitchBook** and **The Block** = each source's "
+                   "original values, never edited. Pairs still in the review queue stay separate rows until "
+                   "you decide them. Consolidation category is filled only when both sources' categories "
+                   "match exactly (ignoring case).")
+        st.markdown(
+            "".join(f'<span style="{GROUP_STYLE[g]}; padding: 2px 10px; margin-right: 8px; border-radius: 4px;">'
+                    f"<b>{label}</b></span>" for g, label in MASTER_GROUPS.items()),
+            unsafe_allow_html=True)
+        m1, m2, m3 = st.columns([2, 1, 1])
+        search = m1.text_input("Search company (any group)", key="master_search")
+        coverage = m2.selectbox("Sources", ["All", "Both", "PitchBook only", "The Block only"], key="master_cov")
+        category = m3.selectbox("Consolidation category", ["All", "Filled", "Blank"], key="master_cat")
+        extra = st.multiselect("Optional columns", mcols["optional"], key="master_extra",
+                               help="Other raw category fields, rule sources and row ids.")
+        mview = filter_master(mdf, search or None, None if coverage == "All" else coverage,
+                              None if category == "All" else category,
+                              (f.year_min, f.year_max) if f.year_min is not None else None, f.round_types)
+        amt = mcol("consolidation", "Amount ($M)")
+        if f.amount_min_usd is not None:
+            mview = mview[mview[amt] >= f.amount_min_usd / 1e6]
+        if f.amount_max_usd is not None:
+            mview = mview[mview[amt] <= f.amount_max_usd / 1e6]
+        # keep the three groups together: Consolidation | PitchBook | The Block
+        order = {"consolidation": 0, "pitchbook": 1, "block": 2}
+        shown = sorted(mcols["default"] + [c for c in extra if c not in mcols["default"]],
+                       key=lambda c: (order[group_of(c)], (mcols["default"] + mcols["optional"]).index(c)))
+        ms = master_summary(mview)
+        st.caption(f"**{ms['deals']:,} deals** · {ms['both']:,} in both sources · {ms['pitchbook_only']:,} "
+                   f"PitchBook only · {ms['block_only']:,} The Block only · {ms['block_dupes']:,} with merged "
+                   f"Block rows · {ms['category_filled']:,} with a consolidation category")
+        page_size = 500
+        pages = max(1, math.ceil(len(mview) / page_size))
+        pc1, pc2 = st.columns([1, 5])
+        page = pc1.number_input("Page", 1, pages, 1, key="master_page") if pages > 1 else 1
+        pc2.caption(f"Showing rows {min(len(mview), (page - 1) * page_size + 1):,}-"
+                    f"{min(len(mview), page * page_size):,} of {len(mview):,} (the export has all of them)")
+        chunk = mview.iloc[(page - 1) * page_size: page * page_size][shown]
+        styler = chunk.style.apply(lambda s: [GROUP_STYLE[group_of(s.name)]] * len(s), axis=0)   # group tint
+        fmt = {}
+        for c in shown:
+            if c.endswith("($M)"):
+                fmt[c] = st.column_config.NumberColumn(c, format="%.2f")
+            elif c.lower().endswith("date"):
+                fmt[c] = st.column_config.DateColumn(c, format="YYYY-MM-DD")
+            elif c.endswith("rows merged"):
+                fmt[c] = st.column_config.NumberColumn(c, format="%d")
+        st.dataframe(styler, use_container_width=True, hide_index=True, height=560, column_config=fmt)
+        st.download_button("Download CSV (all filtered rows, columns shown)", export_master_csv(mview, shown),
+                           "master_list.csv", "text/csv", key="dl_master", type="primary")
 
     with t_matched:
         show_deals(deals_table(con, "block+pitchbook", f), "matched")

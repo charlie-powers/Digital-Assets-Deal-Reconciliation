@@ -126,7 +126,7 @@ def test_decisions_file_contains_only_ids_decision_time_note(tiny_cfg):
     text = tiny_cfg.review_decisions.read_text(encoding="utf-8")
     df = pd.read_csv(tiny_cfg.review_decisions, dtype=str)
     assert list(df.columns) == ["source_row_id_a", "source_row_id_b", "decision", "decided_at", "note",
-                                "date_from_row"]
+                                "date_from_row", "round_from_row", "round_typed"]
     assert df["decision"].tolist() == ["confirmed"]
     assert df["note"].tolist() == ["checked press release"]
     # No deal data leaks: no company names, amounts, round labels, websites, reviewer.
@@ -163,7 +163,7 @@ def test_pulled_decisions_merge_into_existing_db(tiny_cfg):
     df = pd.read_csv(tiny_cfg.review_decisions, dtype=str, keep_default_na=False)
     assert df.to_dict("records") == [{"source_row_id_a": ids["a"], "source_row_id_b": ids["b"],
                                       "decision": "rejected", "decided_at": "2026-01-02T03:04:05.000001",
-                                      "note": "from teammate", "date_from_row": ""}]
+                                      "note": "from teammate", "date_from_row": "", "round_from_row": "", "round_typed": ""}]
 
 
 # ---- merged close_date: earliest-date rule, preview, reviewer override ------------

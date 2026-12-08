@@ -4,10 +4,13 @@ Purpose: review work survives a fresh clone / deleted database and can be shared
 through git, WITHOUT putting any deal data in the repository.
 
 The file holds ONLY these columns:
-    source_row_id_a, source_row_id_b, decision, decided_at, note, date_from_row
+    source_row_id_a, source_row_id_b, decision, decided_at, note, date_from_row,
+    round_from_row, round_typed
 
-date_from_row is also just a source_row_id: on a confirm, the row whose date the
-reviewer chose to keep for the merged deal (blank = the normal date rule).
+date_from_row / round_from_row are also just source_row_ids: on a confirm, the row
+whose date / round the reviewer chose to keep for the merged deal (blank = the
+normal rule). round_typed is a round label the reviewer typed (like the note, the
+reviewer's own words -- e.g. "Series A").
 
 No company names, amounts, dates of deals, investors or categories. A
 source_row_id is an opaque key: "pitchbook:<Deal ID>" or "block:h<hash>".
@@ -35,8 +38,9 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-EXPORT_COLUMNS = ["source_row_id_a", "source_row_id_b", "decision", "decided_at", "note", "date_from_row"]
-REQUIRED_COLUMNS = EXPORT_COLUMNS[:5]   # files written before date_from_row existed still import
+OVERRIDE_COLUMNS = ["date_from_row", "round_from_row", "round_typed"]
+EXPORT_COLUMNS = ["source_row_id_a", "source_row_id_b", "decision", "decided_at", "note", *OVERRIDE_COLUMNS]
+REQUIRED_COLUMNS = EXPORT_COLUMNS[:5]   # files written before the override columns existed still import
 EXPORTED_DECISIONS = ("confirmed", "rejected", "reset")
 
 
@@ -46,7 +50,8 @@ def export_review_decisions(con: duckdb.DuckDBPyConnection, path: Path | None) -
         return 0
     path = Path(path)
     df = con.execute(f"""
-        SELECT source_row_id_a, source_row_id_b, decision, decided_at, note, date_from_row
+        SELECT source_row_id_a, source_row_id_b, decision, decided_at, note, date_from_row,
+               round_from_row, round_typed
         FROM review_log
         WHERE decision IN {EXPORTED_DECISIONS}
         ORDER BY decided_at, review_id
@@ -59,8 +64,8 @@ def export_review_decisions(con: duckdb.DuckDBPyConnection, path: Path | None) -
         for r in df.itertuples(index=False):
             w.writerow([r.source_row_id_a, r.source_row_id_b, r.decision,
                         pd.Timestamp(r.decided_at).isoformat(),  # microseconds kept: exact round-trip
-                        "" if r.note is None or pd.isna(r.note) else r.note,
-                        "" if r.date_from_row is None or pd.isna(r.date_from_row) else r.date_from_row])
+                        *["" if v is None or pd.isna(v) else v
+                          for v in (r.note, r.date_from_row, r.round_from_row, r.round_typed)]])
     os.replace(tmp, path)  # atomic: never leaves a half-written file
     return len(df)
 
@@ -73,23 +78,25 @@ def import_review_decisions(con: duckdb.DuckDBPyConnection, path: Path | None) -
     missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
     if missing:
         raise ValueError(f"{path} is missing columns {missing}; expected {EXPORT_COLUMNS}")
-    if "date_from_row" not in df.columns:
-        df["date_from_row"] = ""
+    for c in OVERRIDE_COLUMNS:
+        if c not in df.columns:
+            df[c] = ""
     df = df[df["decision"].isin(EXPORTED_DECISIONS)].copy()
     if df.empty:
         return 0
     df["decided_at"] = pd.to_datetime(df["decided_at"])
     df["note"] = df["note"].where(df["note"] != "", None)
-    df["date_from_row"] = df["date_from_row"].where(df["date_from_row"] != "", None)
+    for c in OVERRIDE_COLUMNS:
+        df[c] = df[c].where(df[c] != "", None)
 
     con.register("_decisions_csv", df[EXPORT_COLUMNS])
     try:
         before = con.execute("SELECT count(*) FROM review_log").fetchone()[0]
         con.execute("""
             INSERT INTO review_log (source_row_id_a, source_row_id_b, decision, decided_at, note, reviewer,
-                                    date_from_row)
+                                    date_from_row, round_from_row, round_typed)
             SELECT c.source_row_id_a, c.source_row_id_b, c.decision, c.decided_at, c.note, 'imported',
-                   c.date_from_row
+                   c.date_from_row, c.round_from_row, c.round_typed
             FROM _decisions_csv c
             WHERE NOT EXISTS (
                 SELECT 1 FROM review_log r

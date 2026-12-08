@@ -32,6 +32,9 @@
 #                           (JSON) for the taxonomy phase
 #   link_column             original column with a link to the deal / company page,
 #                           shown as a clickable link on the review card
+#   master_category         category_columns entry shown as this source's Category in
+#                           the Master list (default: the mapped source_category)
+#   master_extra_categories other category_columns offered as optional Master list columns
 # =============================================================================
 
 required_fields: [company_name]
@@ -68,6 +71,8 @@ sources:
     amount_multiplier: 1000000       # Amount ($MM)
     date_format: "%m/%d/%Y"          # 3/13/2026
     category_columns: [Category, Subcategory, Blockchain]
+    master_category: Subcategory               # Master list "The Block: Category"
+    master_extra_categories: [Category, Blockchain]
     link_column: Deal Link           # shown as a link on the review card
     ignore_columns: [Valuation ($MM), Deal Type, X (Twitter), Headquarters, Year Founded]
 
@@ -107,6 +112,8 @@ sources:
     category_columns: [Primary PitchBook Industry Sector, Primary PitchBook Industry Group,
                        Primary PitchBook Industry Code, All PitchBook Industries,
                        Verticals, Emerging Spaces, Keywords]
+    master_category: Primary PitchBook Industry Code   # Master list "PitchBook: Category"
+    master_extra_categories: [Verticals, Emerging Spaces, Keywords]
     # 186 columns: everything not mapped above is still kept in raw_deals.raw_record.
     # The validator lists unmapped columns only if this is false.
     ignore_all_unmapped: true
