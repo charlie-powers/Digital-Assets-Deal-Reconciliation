@@ -301,10 +301,17 @@ Companies raise many rounds, so these run before any score:
 |---|---|
 | `auto_merged` | same company (domain match, or name ≥ 90 with no conflicting website) **and** identical known round **and** ≤ 90 days **and** amounts within ±15% (an undisclosed amount sends the pair to review while `auto_merge.require_amount: true`) **and** total ≥ 0.80 |
 | `auto_merged` (relaxed, cross-source only) | **same website domain and** ≤ 30 days **and** total ≥ 0.80 **and** either (a) round unknown or adjacent on a side and both amounts disclosed and within ±15%, or (b) identical round with an amount undisclosed (the deal then takes the disclosed amount). `relaxed_auto_merge` in `matching.yaml` |
-| `auto_merged` (broad, **off** until approved: `broad_auto_merge.enabled`) | same company (same website domain, or name ≥ 95 when a side has no domain) **and** either the same normalized round ≤ 120 days apart (≤ 90 within one source), or a compatible round (one side unknown, pre-seed vs seed, Strategic/Token Sale vs a stage) ≤ 30 days apart. An amount difference does **not** block it; the deal gets `amount_conflict = true` when amounts differ by > 15%. Two different known stages never merge; extensions stay in review. **One-to-one:** if a row has more than one possible match (in either pass), all its pairs go to review. Backtest first: `python scripts/backtest_decisions.py --enable broad_auto_merge` |
+| `auto_merged` (broad, `broad_auto_merge`, on since 2026-12-08) | same company (same website domain, or name ≥ 95 when a side has no domain) **and** either the same normalized round ≤ 120 days apart (≤ 90 within one source), or a compatible round (one side unknown, pre-seed vs seed, Strategic/Token Sale vs a stage) ≤ 30 days apart. An amount difference does **not** block it; the deal gets `amount_conflict = true` when amounts differ by > 15%. Two different known stages never merge; extensions stay in review. **One-to-one:** if a row has more than one possible match (in either pass), all its pairs go to review. Backtest first: `python scripts/backtest_decisions.py --enable broad_auto_merge` |
+| | Strategic / Token Sale vs a stage round auto-merges under the broad rule only when **both amounts are disclosed and within 15%**; otherwise it goes to review. |
 | `needs_review` | passes the hard rules, looks like the same company (domain match or name ≥ 80), total ≥ 0.55 |
 | `rejected` | everything else |
 | `confirmed` | set only by a person in the review queue |
+
+**Rule versions / undo:** every auto-merge records the rule that made it in
+`match_candidates.auto_rule` (`strict-v1`, `relaxed-v1`, `exact_duplicate-v1`, `broad-v1`;
+versions in `matching.yaml → rule_versions`, bump one when a rule changes). To undo a batch, add
+its tag to `undo_rule_tags` (e.g. `[broad-v1]`) and rerun: those pairs go back to review, while
+manual decisions still apply.
 
 Each pair gets a plain-English `reason` (for example "extension/tranche involved; amounts differ 23%"),
 shown on the review card.
@@ -465,6 +472,8 @@ on the web and recorded in **`data/amount_verifications.csv`** (committed; path 
 - **Confidence:** `high` = company announcement/blog or SEC Form D; `medium` = reputable outlet
   (TechCrunch, The Block, CoinDesk, Bloomberg, Fortune...); `low` = conflicting or unclear;
   `not_found` = searched, nothing credible (often: "amount not disclosed").
+- **Never circular:** results citing pitchbook.com or The Block's own data pages are downgraded to
+  `low` by `add` (those are the providers being checked).
 - **Effect:** the original source amounts are never changed (they stay in `deal_sources`). At
   `high`/`medium` the deal's displayed `amount_usd` becomes the verified figure and
   `amount_source = 'verified'`; otherwise the normal rule applies and the deal stays flagged.
@@ -474,6 +483,7 @@ on the web and recorded in **`data/amount_verifications.csv`** (committed; path 
   ```powershell
   python scripts/verify_amounts.py status
   python scripts/verify_amounts.py todo --limit 100 --out $env:TEMP	odo.csv   # outside the repo
+  #   filters: --reason amount_conflict|undisclosed  --rounds seed "series A" ...  --sample <seed>
   # look each deal up (company + round + year), fill a results CSV, then:
   python scripts/verify_amounts.py add results.csv                             # appends + rebuilds deals
   ```
