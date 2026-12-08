@@ -17,6 +17,7 @@ from dealrecon.db import connection
 from dealrecon.decisions_file import export_review_decisions
 from dealrecon.ingest import ingest
 from dealrecon.matching import run_matching
+from dealrecon.tranches import add_tranche_candidates
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +33,8 @@ def run_all(cfg: AppConfig | None = None,
         match_stats = run_matching(con, cfg, progress)
         progress(0.85, "Clustering deals and companies")
         build_stats = build_deals_and_companies(con, cfg)
+        # Rows that may be an un-merged tranche of a merged total deal -> top of the review queue.
+        match_stats.update(add_tranche_candidates(con, cfg))
         # Keep the committed decisions file in sync (e.g. decisions made before it existed).
         n_exported = export_review_decisions(con, cfg.review_decisions)
     progress(1.0, "Done")

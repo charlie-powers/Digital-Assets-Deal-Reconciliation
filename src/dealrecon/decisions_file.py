@@ -17,6 +17,9 @@ Per-row corrections (Match OR Not a match), the reviewer's own figures for row A
 They are manual overrides for that row (see clustering.row_corrections): on a match they feed
 the merged deal, on a "not a match" each row's own deal.
 
+merge_id: set on the confirmed pairs written by a manual merge of deals (manual_merge.py), so the
+whole merge can be undone together. An opaque id ("M" + hash), blank for ordinary decisions.
+
 No company names, amounts, dates of deals, investors or categories. A
 source_row_id is an opaque key: "pitchbook:<Deal ID>" or "block:h<hash>".
 The free-text `note` is whatever the reviewer typed -- keep deal details out of it.
@@ -45,7 +48,7 @@ import pandas as pd
 
 CORRECTION_FIELDS = ["amount_usd", "date", "round", "source_url"]
 CORRECTION_COLUMNS = [f"{side}_{f}" for side in ("a", "b") for f in CORRECTION_FIELDS]
-OVERRIDE_COLUMNS = ["date_from_row", "round_from_row", "round_typed", *CORRECTION_COLUMNS]
+OVERRIDE_COLUMNS = ["date_from_row", "round_from_row", "round_typed", *CORRECTION_COLUMNS, "merge_id"]
 EXPORT_COLUMNS = ["source_row_id_a", "source_row_id_b", "decision", "decided_at", "note", *OVERRIDE_COLUMNS]
 REQUIRED_COLUMNS = EXPORT_COLUMNS[:5]   # files written before the override columns existed still import
 EXPORTED_DECISIONS = ("confirmed", "rejected", "reset")

@@ -27,7 +27,7 @@ from dealrecon.decisions_file import CORRECTION_COLUMNS, CORRECTION_FIELDS, expo
 DECISIONS = ("confirmed", "rejected", "skipped", "reset")
 LOG_COLUMNS = ["source_row_id_a", "source_row_id_b", "decision", "note", "reviewer",
                "algo_status", "total_score", "decided_at", "date_from_row", "round_from_row", "round_typed",
-               *CORRECTION_COLUMNS]
+               *CORRECTION_COLUMNS, "merge_id"]
 
 
 def clean_corrections(corrections: dict[str, dict[str, Any]] | None) -> dict[str, str | None]:
@@ -71,7 +71,8 @@ def record_decision(con: duckdb.DuckDBPyConnection, cfg: AppConfig, pair_id: str
                     note: str | None = None, reviewer: str | None = None, rebuild: bool = True,
                     date_from_row: str | None = None, round_from_row: str | None = None,
                     round_typed: str | None = None,
-                    corrections: dict[str, dict[str, Any]] | None = None) -> None:
+                    corrections: dict[str, dict[str, Any]] | None = None,
+                    merge_id: str | None = None) -> None:
     """Log a manual decision for one candidate pair and apply it.
 
     Confirm-only overrides of the normal merge rules for the merged deal:
@@ -80,7 +81,8 @@ def record_decision(con: duckdb.DuckDBPyConnection, cfg: AppConfig, pair_id: str
       round_typed     a round label the reviewer typed (wins over round_from_row)
     corrections (confirm OR reject): {"a": {...}, "b": {...}} with any of amount_usd, date,
       round, source_url -- the reviewer's own values for that row, applied as manual
-      overrides (on a match to the merged deal, on a reject to each row's own deal)."""
+      overrides (on a match to the merged deal, on a reject to each row's own deal).
+    merge_id: groups the confirms of one manual merge of deals (see manual_merge.py)."""
     round_typed = (round_typed or "").strip() or None
     if decision not in DECISIONS:
         raise ValueError(f"decision must be one of {DECISIONS}")
@@ -109,7 +111,7 @@ def record_decision(con: duckdb.DuckDBPyConnection, cfg: AppConfig, pair_id: str
         "note": (note or "").strip() or None, "reviewer": reviewer or _default_reviewer(),
         "algo_status": pair[2], "total_score": pair[3], "decided_at": datetime.now(),
         "date_from_row": date_from_row, "round_from_row": round_from_row, "round_typed": round_typed,
-        **fixes,
+        **fixes, "merge_id": merge_id,
     }
     con.execute(f"INSERT INTO review_log ({', '.join(LOG_COLUMNS)}) VALUES ({', '.join('?' * len(LOG_COLUMNS))})",
                 [row[c] for c in LOG_COLUMNS])

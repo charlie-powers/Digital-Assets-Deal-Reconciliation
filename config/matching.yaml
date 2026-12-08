@@ -175,6 +175,15 @@ undo_rule_tags: []
 # never split: it goes back to review.
 # Backtest 2026-12-08: 0 of 31 Y decisions contradicted. Enabled 2026-12-08 (stricter
 # option chosen by the reviewer: same-round pairs stay in review up to 180 days).
+# Possible-tranche check (src/dealrecon/tranches.py): after clustering, rows of the same company that
+# may be an un-merged tranche of a merged deal carrying the round's TOTAL go to the top of the review
+# queue as "possible tranche of <deal>". Same/blank round, within max_days of the deal's dates,
+# amount smaller than the total; sums compared within total_margin_pct.
+tranche_check:
+  enabled: true
+  max_days: 365
+  total_margin_pct: 5
+
 within_source_auto_reject:
   enabled: true
   min_days_apart: 60

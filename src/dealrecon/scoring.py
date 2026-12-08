@@ -365,12 +365,12 @@ def auto_reject_within_source(scored: pd.DataFrame, mcfg: dict[str, Any]) -> pd.
     with np.errstate(divide="ignore", invalid="ignore"):
         diff = (hi - lo) / hi * 100
     gap = (pd.to_datetime(scored["match_date_a"]) - pd.to_datetime(scored["match_date_b"])).abs().dt.days
-    flagged = scored["review_flag"].notna() if "review_flag" in scored else False
+    flagged = scored["review_flag"].notna() if "review_flag" in scored else pd.Series(False, index=scored.index)
     same_round_days = rcfg.get("same_round_min_days")
     rn_a = scored["round_type_normalized_a"].fillna("unknown") if "round_type_normalized_a" in scored else None
     rn_b = scored["round_type_normalized_b"].fillna("unknown") if "round_type_normalized_b" in scored else None
     same_round = ((rn_a == rn_b) if rn_a is not None else pd.Series(False, index=scored.index))
-    exempt = same_round & (gap <= float(same_round_days)) if same_round_days is not None else False
+    exempt = same_round & (gap <= float(same_round_days)) if same_round_days is not None else pd.Series(False, index=scored.index)
     separate = ((scored["source_a"] == scored["source_b"]) & (base_a != base_b) & (gap > days)
                 & amt_a.notna() & amt_b.notna() & (diff > pct))
     hit = (scored["status"] == "needs_review") & separate & ~flagged & ~exempt

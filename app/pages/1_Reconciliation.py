@@ -3,7 +3,7 @@
 Sections:
   1. Run ingest + matching (with progress)
   2. Summary stats
-  3. Tabs: Review queue | Master list | Matched | Block-only | PitchBook-only | Date discrepancies |
+  3. Tabs: Review queue | AI pre-review | Master list (incl. manual merge of deals) | Matched | Block-only | PitchBook-only | Date discrepancies |
            Verified amounts | Decisions
 Sidebar filters (year, round type, amount) apply to the queue and all tables.
 
@@ -21,6 +21,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from dealrecon.clustering import build_deals_and_companies, preview_merge
+from dealrecon.manual_merge import list_merges, merge_deals, undo_merge
 from dealrecon.prereview_file import corrections_of, latest_prereview
 from dealrecon.config import load_config
 from dealrecon.db import connect, connection
@@ -256,6 +257,51 @@ def row_fix_inputs(pid: str, side: str, label: str) -> None:
         c2.text_input("Source URL", key=f"fix_{pid}_{side}_url", placeholder="https://...")
 
 
+def merge_panel(con, company_ids: list[str], preselect: list[str], key: str) -> None:
+    """Pick 2+ deals of the company (or, from a review card, of the pair's companies) and merge them,
+    with optional corrections for the merged deal. Saved as decisions (undo: Master list -> Manual merges)."""
+    deals = con.execute("""
+        SELECT deal_id, company_name, round_type, amount_usd, close_date, source_coverage, n_source_rows
+        FROM deals WHERE list_contains(?, company_id) ORDER BY close_date NULLS LAST, deal_id
+    """, [company_ids]).df()
+    if len(deals) < 2:
+        st.caption("This company has only one deal.")
+        return
+    labels = {r.deal_id: f"{r.company_name} · {r.round_type or 'no round'} · "
+                         f"{'$%.2fM' % (r.amount_usd / 1e6) if pd.notna(r.amount_usd) else 'undisclosed'} · "
+                         f"{fmt_value('close_date', r.close_date)} · {r.source_coverage} "
+                         f"({r.n_source_rows} row{'s' if r.n_source_rows > 1 else ''})"
+              for r in deals.itertuples(index=False)}
+    chosen = st.multiselect("Deals to merge into one", list(labels), default=[d for d in preselect if d in labels],
+                            format_func=labels.get, key=f"{key}_deals",
+                            help="Corrections below apply to the merged deal.")
+    c1, c2 = st.columns(2)
+    amt = c1.number_input("Merged amount ($M, optional)", min_value=0.0, value=None, step=0.1, format="%.2f",
+                          key=f"{key}_amount", help="E.g. the announced total when the deals are tranches.")
+    dt_ = c2.date_input("Merged date (optional)", value=None, min_value=pd.Timestamp("1990-01-01"),
+                        max_value=pd.Timestamp("2035-12-31"), key=f"{key}_date", format="YYYY-MM-DD")
+    rnd = c1.text_input("Merged round (optional)", key=f"{key}_round", placeholder="e.g. series B")
+    url = c2.text_input("Source URL (optional)", key=f"{key}_url", placeholder="https://...")
+    note = st.text_input("Note (optional)", key=f"{key}_note")
+    if st.button(f"Merge {len(chosen)} deals", type="primary", disabled=len(chosen) < 2, key=f"{key}_go"):
+        try:
+            mid = merge_deals(con, cfg, chosen, corrections={"amount_usd": amt * 1e6 if amt else None,
+                                                             "date": dt_, "round": rnd, "source_url": url},
+                              note=note, same_company=len(company_ids) == 1)
+        except ValueError as exc:
+            st.error(f"Not merged: {exc}")
+            return
+        st.session_state["merge_msg"] = f"Merged {len(chosen)} deals ({mid}). Undo from Master list -> Manual merges."
+        st.session_state["last_decision"] = "Deals merged"
+        st.rerun()
+
+
+def row_company(con, row_id: str) -> tuple[str | None, str | None]:
+    r = con.execute("""SELECT d.company_id, s.deal_id FROM deal_sources s JOIN deals d USING (deal_id)
+                       WHERE s.source_row_id = ?""", [row_id]).fetchone()
+    return (r[0], r[1]) if r else (None, None)
+
+
 # --------------------------------------------------------------------------- 1. run
 c_run, c_help = st.columns([1, 3])
 run_clicked = c_run.button("Run ingest + matching", type="primary", use_container_width=True)
@@ -361,7 +407,7 @@ try:
                       for r in pending.itertuples(index=False)}
             if st.session_state.get("review_pick") not in labels:
                 st.session_state["review_pick"] = ids[0]   # start (or restart) at the highest score
-            pid = st.selectbox("Pair (flagged first, then by score)", ids, format_func=labels.get,
+            pid = st.selectbox("Pair (possible tranches first, then flagged, then by score)", ids, format_func=labels.get,
                                key="review_pick")
             pos = ids.index(pid)
             # After a decision, move to the pair that followed this one.
@@ -413,6 +459,14 @@ try:
                 st.caption("Row corrections are saved when you press **Match** (they feed the merged deal) or "
                            "**Not a match** (each row's own deal). They override that row's source values, "
                            "like a manual amount; the original source values are never changed.")
+                with st.expander("Merge with more deals of this company (e.g. other tranches)"):
+                    (ca_id, da_id), (cb_id, db_id) = (row_company(con, side_a["source_row_id"]),
+                                                      row_company(con, side_b["source_row_id"]))
+                    st.caption("Merges the deals you pick (both rows' deals are pre-selected) into one deal, "
+                               "with the corrections below. Saved like a decision; undo from Master list -> "
+                               "Manual merges. Use this instead of Match when more than two deals are one round.")
+                    merge_panel(con, sorted({c for c in (ca_id, cb_id) if c}),
+                                [d for d in dict.fromkeys((da_id, db_id)) if d], f"cardmerge_{pid}")
 
                 def side_date(side: dict) -> str:
                     if pd.notna(side.get("close_date")):
@@ -542,6 +596,45 @@ try:
                     st.rerun()
 
     with t_master:
+        if msg := st.session_state.pop("merge_msg", None):
+            st.success(msg)
+        with st.expander("Merge deals of one company"):
+            st.caption("Pick two or more deals of the same company (e.g. tranches of one round) and merge them "
+                       "into one deal, optionally with the merged amount (e.g. the announced total), date, round "
+                       "and source. Saved in data/review_decisions.csv like other decisions; undo below.")
+            mq = st.text_input("Company name", key="mm_company_q", placeholder="type part of the name")
+            if mq.strip():
+                comps = con.execute("""
+                    SELECT company_id, any_value(company_name) AS name, count(*) AS n
+                    FROM deals WHERE company_name ILIKE ? AND company_id IS NOT NULL
+                    GROUP BY company_id HAVING count(*) >= 2 ORDER BY name LIMIT 50""",
+                    [f"%{mq.strip()}%"]).df()
+                if comps.empty:
+                    st.caption("No company with two or more deals matches.")
+                else:
+                    comp_labels = {c: f"{n} ({k} deals)" for c, n, k in
+                                   zip(comps["company_id"], comps["name"], comps["n"])}
+                    cid = st.selectbox("Company", list(comp_labels), key="mm_company", format_func=comp_labels.get)
+                    merge_panel(con, [cid], [], f"mastermerge_{cid}")
+        merges = list_merges(con)
+        with st.expander(f"Manual merges ({len(merges)})"):
+            if merges.empty:
+                st.caption("No manual merges yet.")
+            else:
+                st.dataframe(merges.assign(amount_usd=merges["amount_usd"] / 1e6), hide_index=True,
+                             use_container_width=True, column_config={
+                                 "amount_usd": st.column_config.NumberColumn("Amount ($M)", format="%.2f"),
+                                 "n_pairs": st.column_config.NumberColumn("Links"),
+                                 "n_source_rows": st.column_config.NumberColumn("Rows in deal")})
+                undo_labels_m = {m: f"{c} · {r or ''} · {m}" for m, c, r in
+                                 zip(merges["merge_id"], merges["company"], merges["round_type"])}
+                u1, u2 = st.columns([3, 1])
+                undo_id = u1.selectbox("Undo a manual merge", list(undo_labels_m), key="mm_undo",
+                                       format_func=undo_labels_m.get)
+                if u2.button("Undo merge", use_container_width=True, key="mm_undo_btn"):
+                    n = undo_merge(con, cfg, undo_id)
+                    st.session_state["merge_msg"] = f"Undid manual merge {undo_id} ({n} link(s) reset)."
+                    st.rerun()
         mdf, mcols = master_list(con, cfg)
         st.caption("One row per deal. **Consolidation** = the reconciled values (merge rules, verified and "
                    "manual amounts, your review decisions). **PitchBook** and **The Block** = each source's "

@@ -148,7 +148,7 @@ def date_discrepancies(con: duckdb.DuckDBPyConnection, f: DealFilters) -> pd.Dat
 
 
 def review_queue(con: duckdb.DuckDBPyConnection, f: DealFilters) -> pd.DataFrame:
-    """Pairs waiting for review: flagged pairs first, then highest score. Filters match if either side matches."""
+    """Pairs waiting for review: possible tranches first, then flagged pairs, then highest score. Filters match if either side matches."""
     clauses, params = ["m.status = 'needs_review'"], []
     if f.year_min is not None:
         clauses.append("greatest(a.match_year, b.match_year) >= ?"); params.append(f.year_min)
@@ -170,7 +170,8 @@ def review_queue(con: duckdb.DuckDBPyConnection, f: DealFilters) -> pd.DataFrame
         JOIN normalized_deals a ON a.source_row_id = m.source_row_id_a
         JOIN normalized_deals b ON b.source_row_id = m.source_row_id_b
         WHERE {' AND '.join(clauses)}
-        ORDER BY (m.review_flag IS NOT NULL) DESC, m.total_score DESC, m.pair_id
+        ORDER BY coalesce(m.auto_rule = 'tranche_check', false) DESC, (m.review_flag IS NOT NULL) DESC,
+                 m.total_score DESC, m.pair_id
     """, params).df()
 
 

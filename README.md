@@ -185,6 +185,8 @@ src/dealrecon/
   matching.py    two passes + manual overrides -> match_candidates
   clustering.py  pairs -> deals -> companies, stable ids
   review.py      record a manual decision, rebuild immediately
+  manual_merge.py  merge 2+ deals of a company into one (stored as decisions, undoable)
+  tranches.py    possible-tranche check: rows that may be part of a merged total deal -> review
   decisions_file.py  export/import of data/review_decisions.csv (committed)
   verifications_file.py  data/amount_verifications.csv <-> amount_verifications table
   pipeline.py    run everything
@@ -484,6 +486,7 @@ It holds **only** these columns:
 | `round_from_row` | on a confirm with a round override: the `source_row_id` whose round to keep (else blank) |
 | `round_typed` | on a confirm: a round label you typed on the review card (else blank) |
 | `a_amount_usd`, `a_date`, `a_round`, `a_source_url` (and `b_…`) | on a match **or** not-a-match: your corrections for row A / B from the review card (amount in USD, ISO date) |
+| `merge_id` | on the confirms written by a manual merge of deals: an opaque id grouping them, so the merge can be undone as one (else blank) |
 
 There are no company names, source amounts / dates / round labels, investors, categories, scores
 or reviewer names. `round_typed` and the `a_…` / `b_…` correction columns, like `note`, hold only
@@ -542,6 +545,32 @@ them back to review.
 **Tranches are one deal:** tranches or closes of one announced round (e.g. a $400M first close and
 a $350M extension announced as one $750M Series B) are a **Match**, and the merged amount is set to
 the announced total (as a row correction on both rows).
+
+**Possible-tranche check** (`src/dealrecon/tranches.py`, `matching.yaml → tranche_check`): when a
+merged deal carries a round's *total* (e.g. PitchBook's cumulative $130M merged with a $70M
+extension), an earlier tranche row of the same company (a $60M row) can still sit in its own deal
+and be counted twice. After clustering, every pipeline run looks for such rows and puts them at the
+**top of the review queue** with the reason *"possible tranche of <company> <round> <total>"*.
+- **Total deal:** 2+ rows, and its amount is more than `total_margin_pct` (5%) above its smallest
+  row amount.
+- **Evidence it includes tranches** (any one): an extension / tranche row (in the deal or the
+  candidate), a manual amount on the deal, one row's amount equal to the sum of 2+ others, or the
+  candidate's amount plus the deal's partial row(s) adding up to the total.
+- **Candidate row:** same company, same round base (or a blank round), a close / announce / match
+  date within `max_days` (365) of any of the deal's row dates, an amount smaller than the total, and
+  no manual decision yet with a row of the deal.
+- Answer them with **Match** (the row joins the deal), **Not a match**, or a manual merge.
+
+**Manual merge of deals** (`src/dealrecon/manual_merge.py`): on the *Master list* tab (*Merge deals of
+one company*) or on a review card (*Merge with more deals of this company*), pick two or more deals
+and merge them into one, optionally with the merged amount (e.g. the announced total), date, round
+and source link.
+- **Stored as decisions** in `data/review_decisions.csv`: a confirm linking the first deal's row to
+  each other deal's row, plus a confirm for every queued pair between the merged deals. All carry
+  the same `merge_id`; the corrections are saved on the first deal's row.
+- **Undo:** *Master list → Manual merges → Undo merge* resets every link of that merge.
+- Refused if the deals belong to different companies (a review card may merge across its pair's two
+  companies) or if a *Not a match* decision separates two of them (undo that first).
 
 **AI pre-review:** `data/ai_prereview.csv` (committed; `src/dealrecon/prereview_file.py`) holds a
 web-research recommendation per queued pair: `Y` / `N` / `unsure`, confidence (high / medium /

@@ -96,6 +96,36 @@ def apply_manual_decisions(con: duckdb.DuckDBPyConnection, scored: pd.DataFrame,
     return merged, int(has.sum()) + len(orphan)
 
 
+def insert_candidate_pairs(con: duckdb.DuckDBPyConnection, cfg: AppConfig, pairs: pd.DataFrame,
+                           auto_rule: str) -> int:
+    """Add pairs that blocking did not produce to match_candidates as needs_review.
+
+    pairs: id_a, id_b, reason. They are scored like any pair (so the review card shows the usual
+    feature scores); the given reason and auto_rule replace the algorithm's. Returns rows added."""
+    if pairs.empty:
+        return 0
+    feats = load_pair_features(con, pairs[["id_a", "id_b"]].assign(block_keys=auto_rule))
+    if feats.empty:
+        return 0
+    scored = score_pairs(feats, cfg.matching).drop(columns=["reason"], errors="ignore")
+    scored = scored.merge(pairs[["id_a", "id_b", "reason"]], on=["id_a", "id_b"])
+    scored["status"] = scored["algo_status"] = "needs_review"
+    scored["decided_by"] = "algorithm"
+    scored["auto_rule"] = auto_rule
+    for c in ("review_flag", "review_flag_url", "review_flag_note"):
+        scored[c] = None
+    scored = scored.rename(columns={"id_a": "source_row_id_a", "id_b": "source_row_id_b"})
+    scored["pair_id"] = [pair_id(a, b) for a, b in zip(scored["source_row_id_a"], scored["source_row_id_b"])]
+    scored["scored_at"] = datetime.now()
+    con.register("_new_pairs", scored[MATCH_CANDIDATE_COLS])
+    try:
+        con.execute(f"INSERT INTO match_candidates ({', '.join(MATCH_CANDIDATE_COLS)}) "
+                    f"SELECT {', '.join(MATCH_CANDIDATE_COLS)} FROM _new_pairs")
+    finally:
+        con.unregister("_new_pairs")
+    return len(scored)
+
+
 def run_matching(con: duckdb.DuckDBPyConnection, cfg: AppConfig,
                  progress: Callable[[float, str], None] = lambda f, m: None) -> dict[str, Any]:
     """Rebuild match_candidates. Returns blocking + routing statistics."""
