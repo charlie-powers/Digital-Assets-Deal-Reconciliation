@@ -75,6 +75,7 @@ class AppConfig:
     review_flags: Path | None = None           # committed CSV of pairs flagged for review
     notable_investors: list[dict[str, Any]] = field(default_factory=list)   # keep sub-minimum deals
     ai_prereview: Path | None = None           # committed CSV of AI pre-review recommendations
+    row_overrides: Path | None = None          # committed CSV of manual row fixes (overrides_file.py)
 
     @property
     def data_dir(self) -> Path:
@@ -127,5 +128,6 @@ def load_config(config_dir: Path | None = None, root: Path | None = None,
         amount_verifications=_resolve(root, paths.get("amount_verifications")),
         review_flags=_resolve(root, paths.get("review_flags")),
         ai_prereview=_resolve(root, paths.get("ai_prereview")),
+        row_overrides=_resolve(root, paths.get("row_overrides")),
         notable_investors=load_notable(_resolve(root, settings.get("ingest", {}).get("notable_investors"))),
     )

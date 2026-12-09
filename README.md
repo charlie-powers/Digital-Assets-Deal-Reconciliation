@@ -189,6 +189,8 @@ src/dealrecon/
   tranches.py    possible-tranche check: rows that may be part of a merged total deal -> review
   decisions_file.py  export/import of data/review_decisions.csv (committed)
   verifications_file.py  data/amount_verifications.csv <-> amount_verifications table
+  overrides_file.py  data/row_overrides.csv <-> row_overrides table (manual row fixes)
+  queue_groups.py  review queue groups: conflicts, duplicate risk, bulk approval
   pipeline.py    run everything
   queries.py     read-only SQL used by the pages
 scripts/         validate_source, run_pipeline, accuracy, generate_sample_data
@@ -198,6 +200,8 @@ data/review_decisions.csv  manual review decisions, ids only (committed)
 data/amount_verifications.csv  web-verified amounts: row id + public source (committed)
 data/review_flags.csv      pairs flagged for review (ids, label, public link) (committed)
 data/ai_prereview.csv      AI pre-review recommendations (ids, public link, own figures) (committed)
+data/row_overrides.csv     manual row fixes: amount / company name / exclude (ids + own values) (committed)
+docs/prereview_notes.md    notes from the AI pre-review batches (open questions, conflicts, data issues)
 data/raw/        real exports                         (git-ignored)
 data/parquet/    Parquet copies made on ingest        (git-ignored)
 data/reconciliation.duckdb                            (git-ignored)
@@ -469,6 +473,14 @@ Rules of thumb:
 
 ---
 
+**Manual row overrides** (`data/row_overrides.csv`, committed; `src/dealrecon/overrides_file.py`):
+data fixes for a single source row that no pair decision can express. `amount_usd` = the row's
+correct USD amount (a manual amount, e.g. a foreign-currency figure converted; blank = the source
+figure is not an amount, e.g. a valuation), `company_name` = the company the row really belongs to,
+`exclude` = `true` for a row that is not a funding round (left out of the deals and the master list;
+its queued pairs leave the queue). Latest row per (row, field) wins; source values are never
+changed. Applied on the next rebuild (any decision, or *Run ingest + matching*).
+
 ## Handoff: review decisions travel with the repo
 
 Review work is the one thing a rerun can't recreate, so it is kept **in git**, separate from the
@@ -583,10 +595,24 @@ is stored as `unsure` / `low`.
 - **Review card:** a banner shows the recommendation, and the suggested corrections are pre-filled
   in the *Correct row A / B* boxes (once; your edits win). **Nothing is saved until you press
   Match or Not a match.**
-- **AI pre-review tab:** counts by recommendation, and the high-confidence **Match**
-  recommendations with checkboxes and **Accept selected** (= Match with the suggested
-  corrections, logged like any decision and undoable from *Decisions*). Bulk *Not a match* is
-  never offered.
+- **AI pre-review tab:** counts by recommendation, and **bulk approval**: every high- or
+  medium-confidence Match / Not a match recommendation with checkboxes and **Accept selected**
+  (= pressing that button on the card with the suggested corrections, logged like any decision and
+  undoable from *Decisions*). Never offered in bulk (see `src/dealrecon/queue_groups.py`): unsure /
+  low confidence, Conflicts and duplicate-risk pairs, other flagged pairs, and any Not a match where
+  the rows have the same normalized round, dates within 60 days and amounts within 15% (or an amount
+  missing on either side).
+- **Conflicts tab:** companies whose queued pairs have contradictory AI calls or suggested
+  corrections (a row with two different suggested amounts / dates / rounds, or A=B, B=C but A!=C),
+  or that are flagged `conflict` in `data/review_flags.csv`, leave the review queue and are decided
+  once per company: number the rows by deal (same number = one round), optionally give each deal its
+  corrections, and Save writes every queued pair of the company as Match / Not a match.
+- **Duplicate risk:** pairs flagged `duplicate risk` in `data/review_flags.csv` come first in the
+  queue with a warning on the card. Both labels are read live from the file (no rerun needed).
+- **Accelerator rule:** a standard accelerator / incubator check (YC, a16z CSX, Alliance DAO,
+  Techstars, Outlier, Binance MVB / YZi EASY, Stanford / Berkeley programs, Plug and Play, Surge...)
+  is a separate deal from the round that follows, unless the source explicitly says the round's
+  announced total includes it.
 - **Running batches:** `python scripts/prereview.py todo --limit 60 --out <path outside the repo>`
   lists the next queued pairs, largest deals first (skipping pairs the auto-reject
   rule would remove; only matters while the rule is off); research them; then `python scripts/prereview.py add results.csv` and
@@ -642,6 +668,7 @@ One DuckDB file (`data/reconciliation.duckdb`, configurable). DDL with column co
 | `deal_sources` | yes | links each deal to its source rows, keeping each source's own date, amount, round and category |
 | `companies` | yes | `company_id, canonical_name, website_domain, primary_sub_industry_id`†, `secondary_tags`†, plus deal stats |
 | `amount_verifications` | from CSV | web-verified amounts; reloaded from the committed `data/amount_verifications.csv` on every open |
+| `row_overrides` | from CSV | manual row fixes (amount / company name / exclude); reloaded from the committed `data/row_overrides.csv` on every open, applied when deals are built |
 | `review_log` | **never** | every manual decision with timestamp and note; mirrored to the committed `data/review_decisions.csv` |
 | `taxonomy` | **never** | 4-level GICS-style hierarchy (sector > industry group > industry > sub-industry); empty for now |
 | `category_crosswalk` | **never** | raw source label → `sub_industry_id`; empty for now |

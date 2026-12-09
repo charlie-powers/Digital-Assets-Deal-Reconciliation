@@ -1,0 +1,8 @@
+source_row_id,field,value,source_url,note,set_at
+block:hd266c94b4802ac49,amount_usd,1965000,https://www.valutafx.com/history/gbp-usd-2025-04-03,WineFi seed GBP 1.5M at ~1.31 USD/GBP (Apr 2025); Block row is in the merged deal,2026-12-09T14:20:06
+pitchbook:191980-81T,company_name,Volt Protocol,,PitchBook files Volt Protocol's Apr 2022 $2M round under Voltz,2026-12-09T14:20:06
+block:h5d8810cc035b376e,exclude,true,,"dHEDGE Nov 2020 $1.15M was DAO capital allocated to fund managers, not a funding round",2026-12-09T14:20:06
+block:h4696095875c4db06,amount_usd,547500,https://www.valutafx.com/history/pln-usd-2022-11-22,"Insert Stonks PLN 2.5M at ~0.219 USD/PLN (Nov 2022), not USD 2.5M",2026-12-09T14:20:06
+pitchbook:205974-82T,amount_usd,547500,https://www.valutafx.com/history/pln-usd-2022-11-22,"Insert Stonks PLN 2.5M at ~0.219 USD/PLN (Nov 2022), not USD 2.5M",2026-12-09T14:20:06
+pitchbook:180431-38T,amount_usd,,,"Artiox PitchBook 2.5M is the Sep 2021 round's valuation, not the amount raised",2026-12-09T14:20:06
+block:h3c989a560538f4a8,amount_usd,,,"Artiox Block 2.5M (Sep 2021) is the same valuation figure as the PitchBook row, merged into one deal with it",2026-12-09T14:37:35

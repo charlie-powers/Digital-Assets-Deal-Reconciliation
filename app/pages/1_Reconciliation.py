@@ -3,7 +3,7 @@
 Sections:
   1. Run ingest + matching (with progress)
   2. Summary stats
-  3. Tabs: Review queue | AI pre-review | Master list (incl. manual merge of deals) | Matched | Block-only | PitchBook-only | Date discrepancies |
+  3. Tabs: Review queue | Conflicts | AI pre-review (incl. bulk approval) | Master list (incl. manual merge of deals) | Matched | Block-only | PitchBook-only | Date discrepancies |
            Verified amounts | Decisions
 Sidebar filters (year, round type, amount) apply to the queue and all tables.
 
@@ -25,6 +25,8 @@ from dealrecon.manual_merge import list_merges, merge_deals, undo_merge
 from dealrecon.prereview_file import corrections_of, latest_prereview
 from dealrecon.config import load_config
 from dealrecon.db import connect, connection
+from dealrecon.flags_file import read_flags
+from dealrecon.queue_groups import DUP_RISK, bulk_status, conflict_groups, duplicate_risk, row_suggestion_conflicts
 from dealrecon.master import GROUPS as MASTER_GROUPS
 from dealrecon.master import col as mcol
 from dealrecon.master import export_csv as export_master_csv
@@ -32,7 +34,8 @@ from dealrecon.master import filter_master, group_of, master_list
 from dealrecon.master import summary as master_summary
 from dealrecon.pipeline import run_all
 from dealrecon.queries import (DealFilters, amount_checks, date_discrepancies, deals_table, filter_options, has_data,
-                               ingest_log, pair_detail, recent_decisions, review_queue, summary_stats)
+                               ingest_log, pair_detail, queued_pairs, recent_decisions, review_queue,
+                               summary_stats)
 from dealrecon.review import clean_corrections, record_decision
 from dealrecon.verifications_file import record_manual_amount
 
@@ -375,20 +378,31 @@ try:
 
     # ----------------------------------------------------------------------- 3. tabs
     prereviews = latest_prereview(cfg.ai_prereview)
-    t_review, t_ai, t_master, t_matched, t_block, t_pb, t_dates, t_verified, t_log = st.tabs(
-        [f"Review queue ({s['needs_review']:,})", "AI pre-review", "Master list", "Matched", "Block-only",
-         "PitchBook-only", "Date discrepancies", "Verified amounts", "Decisions"])
+    # Read live (no pipeline rerun needed): duplicate-risk / conflict flags, then the groups.
+    live_flags = {frozenset((r.source_row_id_a, r.source_row_id_b)): r.label
+                  for r in read_flags(cfg.review_flags).itertuples(index=False)}
+    qpairs = queued_pairs(con)
+    conflicts = conflict_groups(qpairs, prereviews, live_flags)          # pair_id -> group id
+    dup_risk = duplicate_risk(qpairs, live_flags)
+    n_conflict_groups = len(set(conflicts.values()))
+    t_review, t_conf, t_ai, t_master, t_matched, t_block, t_pb, t_dates, t_verified, t_log = st.tabs(
+        [f"Review queue ({len(qpairs) - len(conflicts):,})", f"Conflicts ({n_conflict_groups})", "AI pre-review",
+         "Master list", "Matched", "Block-only", "PitchBook-only", "Date discrepancies", "Verified amounts",
+         "Decisions"])
 
     with t_review:
         queue = review_queue(con, f)              # possible tranches, flagged, then highest score
-        # Pre-reviewed pairs first: flagged, then high / medium / low-or-unsure confidence; then the rest
-        # in the order above. Stable sort, so each group keeps that order.
+        queue = queue[~queue["pair_id"].isin(conflicts)]   # decided together in the Conflicts tab
+        # Duplicate-risk pairs first; then pre-reviewed pairs: flagged, then high / medium / low-or-unsure
+        # confidence; then the rest in the order above. Stable sort, so each group keeps that order.
         pair_rows = con.execute("""SELECT pair_id, source_row_id_a, source_row_id_b FROM match_candidates
                                    WHERE status = 'needs_review'""").fetchall()
         pre_of = {pid_: prereviews.get((a_, b_)) for pid_, a_, b_ in pair_rows}
         conf_tier = {"high": 1, "medium": 2}
 
         def queue_tier(r) -> int:
+            if r.pair_id in dup_risk:
+                return -1
             pr = pre_of.get(r.pair_id)
             if pr is None:
                 return 4
@@ -422,7 +436,8 @@ try:
         else:
             ids = pending["pair_id"].tolist()
             ai_tag = {"Y": "AI: match", "N": "AI: not a match", "unsure": "AI: unsure"}
-            labels = {r.pair_id: ("⚑ " if r.review_flag else "") +
+            labels = {r.pair_id: ("⚠ duplicate risk · " if r.pair_id in dup_risk else "") +
+                                 ("⚑ " if r.review_flag and r.pair_id not in dup_risk else "") +
                                  (f"[{ai_tag[pre_of[r.pair_id]['recommendation']]}, "
                                   f"{pre_of[r.pair_id]['confidence']}] " if pre_of.get(r.pair_id) else "") +
                                  f"{r.company_a} ({r.source_a}, {r.round_a or 'no round'})  vs  "
@@ -430,7 +445,8 @@ try:
                       for r in pending.itertuples(index=False)}
             if st.session_state.get("review_pick") not in labels:
                 st.session_state["review_pick"] = ids[0]   # start (or restart) at the highest score
-            pid = st.selectbox("Pair (pre-reviewed first: flagged, high, medium, low/unsure; then possible tranches, flagged, by score)", ids, format_func=labels.get,
+            pid = st.selectbox("Pair (duplicate risk first; then pre-reviewed: flagged, high, medium, low/unsure; then "
+                               "possible tranches, flagged, by score)", ids, format_func=labels.get,
                                key="review_pick")
             pos = ids.index(pid)
             # After a decision, move to the pair that followed this one.
@@ -440,7 +456,11 @@ try:
             detail = pair_detail(con, pid, LINK_COLUMNS)
             if detail:
                 flag = detail[0].get("review_flag")
-                if isinstance(flag, str) and flag:
+                if pid in dup_risk:
+                    st.error("**Duplicate risk:** this company has a probable duplicate that the AI pre-review "
+                             "left unsure or called N. Check both rows before you decide; a wrong *Not a match* "
+                             "keeps the same round twice.", icon=":material/warning:")
+                elif isinstance(flag, str) and flag:
                     url = detail[0].get("review_flag_url")
                     link = f" · [source]({url})" if isinstance(url, str) and url else ""
                     st.warning(f"**{flag.capitalize()}:** {md_safe(detail[0].get('review_flag_note') or '')}{link}",
@@ -551,12 +571,149 @@ try:
             with st.expander("Whole queue"):
                 st.dataframe(pending, hide_index=True, use_container_width=True)
 
+    with t_conf:
+        st.caption("Companies whose queued pairs have contradictory AI pre-review calls or suggested corrections "
+                   "(or that are flagged \"conflict\"). Decide each company **once** here instead of card by card: "
+                   "put the rows that are one round in the same deal, then press Save. Every queued pair of the "
+                   "company is then saved as Match (same deal) or Not a match (different deals), with the deal's "
+                   "corrections on each of its rows.")
+        if msg := st.session_state.pop("conflict_msg", None):
+            st.success(msg)
+        if not conflicts:
+            st.info("No conflicts in the queue.")
+        else:
+            cq = qpairs[qpairs["pair_id"].isin(conflicts)].assign(group=lambda d: d["pair_id"].map(conflicts))
+            glabel = {}
+            for g, gq in cq.groupby("group"):
+                names = pd.concat([gq["company_a"], gq["company_b"]]).value_counts()
+                nrows = len(set(gq["source_row_id_a"]) | set(gq["source_row_id_b"]))
+                glabel[g] = f"{names.index[0]} ({len(gq)} pairs, {nrows} rows)"
+            gid = st.selectbox("Company", sorted(glabel, key=lambda g: glabel[g].lower()), format_func=glabel.get,
+                               key="conflict_pick")
+            gdf = cq[cq["group"] == gid]
+            row_ids = sorted(set(gdf["source_row_id_a"]) | set(gdf["source_row_id_b"]))
+            rinfo = con.execute(f"""
+                SELECT n.source_row_id, n.source, n.company_name, n.round_type, n.amount_usd / 1e6 AS amount_m,
+                       n.match_date, n.lead_investors, s.deal_id
+                FROM normalized_deals n LEFT JOIN deal_sources s USING (source_row_id)
+                WHERE n.source_row_id IN ({",".join("?" * len(row_ids))})""", row_ids).df().set_index("source_row_id")
+            clash = row_suggestion_conflicts(gdf, prereviews)
+            sugg: dict[str, list[str]] = {rid: [] for rid in row_ids}
+            for r in gdf.itertuples(index=False):
+                pr = prereviews.get((r.source_row_id_a, r.source_row_id_b))
+                if pr is None:
+                    continue
+                for side, rid in (("a", r.source_row_id_a), ("b", r.source_row_id_b)):
+                    bits = [f"amount ${float(pr[side + '_amount_usd']) / 1e6:.2f}M" if pr[side + "_amount_usd"] else "",
+                            f"date {pr[side + '_date']}" if pr[side + "_date"] else "",
+                            f"round {pr[side + '_round']}" if pr[side + "_round"] else ""]
+                    if any(bits):
+                        sugg[rid].append(", ".join(b for b in bits if b))
+
+            def _union_find(ids):
+                par = {x: x for x in ids}
+
+                def find(x):
+                    while par[x] != x:
+                        par[x] = par[par[x]]
+                        x = par[x]
+                    return x
+
+                def union(x, y):
+                    rx, ry = find(x), find(y)
+                    if rx != ry:
+                        par[ry] = rx
+                return find, union
+
+            # Default deals: the rows the AI says are the same round (Y) share a deal number.
+            find_y, union_y = _union_find(row_ids)
+            for r in gdf.itertuples(index=False):
+                pr = prereviews.get((r.source_row_id_a, r.source_row_id_b))
+                if pr is not None and pr["recommendation"] == "Y":
+                    union_y(r.source_row_id_a, r.source_row_id_b)
+            roots = list(dict.fromkeys(find_y(x) for x in row_ids))
+            letters = {rid: chr(65 + i) if i < 26 else f"R{i + 1}" for i, rid in enumerate(row_ids)}
+            rows_view = pd.DataFrame([{
+                "row": letters[rid], "deal": roots.index(find_y(rid)) + 1, "source": rinfo.loc[rid, "source"],
+                "company": rinfo.loc[rid, "company_name"], "round": rinfo.loc[rid, "round_type"],
+                "amount_m": rinfo.loc[rid, "amount_m"], "date": rinfo.loc[rid, "match_date"],
+                "lead_investors": rinfo.loc[rid, "lead_investors"],
+                "ai_suggestions": " | ".join(dict.fromkeys(sugg[rid])) or "-",
+                "clash": ", ".join(clash.get(rid, {})), "source_row_id": rid} for rid in row_ids])
+            st.markdown("**Rows** (set **Deal**: rows with the same number are one round)")
+            edited_rows = st.data_editor(
+                rows_view, hide_index=True, use_container_width=True, key=f"conf_rows_{gid}",
+                disabled=[c for c in rows_view.columns if c != "deal"],
+                column_config={"deal": st.column_config.NumberColumn("Deal", min_value=1, max_value=len(row_ids),
+                                                                     step=1, required=True),
+                               "amount_m": st.column_config.NumberColumn("Amount ($M)", format="%.2f"),
+                               "date": st.column_config.DateColumn("Date"),
+                               "ai_suggestions": st.column_config.TextColumn("AI-suggested corrections"),
+                               "clash": st.column_config.TextColumn("Clashing fields")})
+            pre_g = [prereviews.get((a, b)) for a, b in zip(gdf["source_row_id_a"], gdf["source_row_id_b"])]
+            pv = pd.DataFrame({
+                "A": gdf["source_row_id_a"].map(letters).values, "B": gdf["source_row_id_b"].map(letters).values,
+                "ai": [f"{p['recommendation']} {p['confidence']}" if p is not None else "-" for p in pre_g],
+                "rationale": [p["rationale"] if p is not None else "" for p in pre_g],
+                "source": [(p["source_url"] or None) if p is not None else None for p in pre_g]})
+            st.markdown("**Queued pairs and AI calls**")
+            st.dataframe(pv, hide_index=True, use_container_width=True,
+                         column_config={"source": st.column_config.LinkColumn("Source", display_text="open")})
+            deal_of = {rid: int(d) for rid, d in zip(edited_rows["source_row_id"], edited_rows["deal"].fillna(1))}
+            deals_used = sorted(set(deal_of.values()))
+            st.markdown("**Corrections per deal** (optional; applied to every row of that deal)")
+            deal_fix: dict[int, dict] = {}
+            for d in deals_used:
+                members = ", ".join(letters[r] for r in row_ids if deal_of[r] == d)
+                c1, c2, c3, c4 = st.columns([1, 1, 1, 2])
+                amt = c1.number_input(f"Deal {d} ({members}) amount ($M)", min_value=0.0, value=None, step=0.1,
+                                      format="%.2f", key=f"conf_{gid}_{d}_amt")
+                dt_ = c2.date_input(f"Deal {d} date", value=None, min_value=pd.Timestamp("1990-01-01"),
+                                    max_value=pd.Timestamp("2035-12-31"), key=f"conf_{gid}_{d}_date",
+                                    format="YYYY-MM-DD")
+                rnd = c3.text_input(f"Deal {d} round", key=f"conf_{gid}_{d}_round")
+                url = c4.text_input(f"Deal {d} source URL", key=f"conf_{gid}_{d}_url", placeholder="https://...")
+                deal_fix[d] = {"amount_usd": amt * 1e6 if amt else None, "date": dt_, "round": rnd.strip() or None,
+                               "source_url": url.strip() or None}
+            # Every deal of 2+ rows must be linked by queued pairs inside it (or already be one deal).
+            find_l, union_l = _union_find(row_ids)
+            for r in gdf.itertuples(index=False):
+                if deal_of[r.source_row_id_a] == deal_of[r.source_row_id_b]:
+                    union_l(r.source_row_id_a, r.source_row_id_b)
+            for x in row_ids:
+                for y in row_ids:
+                    if (x < y and deal_of[x] == deal_of[y] and pd.notna(rinfo.loc[x, "deal_id"])
+                            and rinfo.loc[x, "deal_id"] == rinfo.loc[y, "deal_id"]):
+                        union_l(x, y)
+            broken = [d for d in deals_used if len({find_l(r) for r in row_ids if deal_of[r] == d}) > 1]
+            if broken:
+                st.warning(f"Deal(s) {', '.join(map(str, broken))} join rows that no queued pair links. Give those "
+                           "rows separate deal numbers here, save, then merge the deals from Master list -> Merge "
+                           "deals of one company.")
+            note = st.text_input("Note (optional)", key=f"conf_{gid}_note")
+            n_match = sum(deal_of[a] == deal_of[b] for a, b in zip(gdf["source_row_id_a"], gdf["source_row_id_b"]))
+            if st.button(f"Save: {n_match} match, {len(gdf) - n_match} not a match", type="primary",
+                         disabled=bool(broken), key=f"conf_{gid}_save"):
+                try:
+                    for r in gdf.itertuples(index=False):
+                        a, b = r.source_row_id_a, r.source_row_id_b
+                        fixes = {side: dict(deal_fix[deal_of[rid]]) for side, rid in (("a", a), ("b", b))
+                                 if any(v for k, v in deal_fix[deal_of[rid]].items() if k != "source_url")}
+                        record_decision(con, cfg, r.pair_id, "confirmed" if deal_of[a] == deal_of[b] else "rejected",
+                                        f"Conflicts view: one decision for the company. {note}".strip(),
+                                        rebuild=False, corrections=fixes)
+                    build_deals_and_companies(con, cfg)
+                except ValueError as exc:
+                    st.error(f"Not saved: {exc}")
+                else:
+                    st.session_state["conflict_msg"] = f"Saved {len(gdf)} pair(s) for {glabel[gid]}."
+                    st.rerun()
+
     with t_ai:
         st.caption("Web-research recommendations for queued pairs (credible public sources only, never the "
                    "PitchBook / The Block databases). They are shown on each review card with suggested row "
                    "corrections pre-filled; **nothing is saved until you decide**. Here you can accept "
-                   "high-confidence **Match** recommendations in bulk. Bulk *Not a match* is deliberately not "
-                   "offered: a wrong \"not a match\" creates a duplicate.")
+                   "high- and medium-confidence recommendations in bulk (the exceptions are listed below).")
         pairs_q = con.execute("""SELECT pair_id, source_row_id_a, source_row_id_b FROM match_candidates
                                  WHERE status = 'needs_review'""").df()
         pre_rows = []
@@ -571,34 +728,52 @@ try:
             counts = pre_df.groupby(["recommendation", "confidence"]).size().rename("pairs").reset_index()
             st.caption(f"**{len(pre_df):,} queued pairs pre-reviewed** (of {len(pairs_q):,} in the queue).")
             st.dataframe(counts, hide_index=True)
-            high_y = pre_df[(pre_df["recommendation"] == "Y") & (pre_df["confidence"] == "high")]
-            if high_y.empty:
-                st.info("No high-confidence Match recommendations waiting.")
+            bs = bulk_status(qpairs, prereviews, live_flags, conflicts)
+            elig = bs[bs["bulk"].fillna(False)]
+            manual = bs[~bs["bulk"].fillna(False)]
+            n_y, n_n = int((elig["recommendation"] == "Y").sum()), int((elig["recommendation"] == "N").sum())
+            st.markdown(f"**{len(elig):,} pairs can be approved in bulk** ({n_y:,} Match, {n_n:,} Not a match) · "
+                        f"**{len(manual):,} remain for manual review**")
+            with st.expander("Why pairs stay for manual review"):
+                st.dataframe(manual["why_manual"].value_counts().rename("pairs").rename_axis("reason").reset_index(),
+                             hide_index=True)
+            st.caption("Bulk approval covers high- and medium-confidence Match and Not a match recommendations, "
+                       "except: unsure / low confidence, Conflicts and duplicate-risk pairs, other flagged pairs, "
+                       "and any Not a match where the rows have the same normalized round, dates within 60 days and "
+                       "amounts within 15% (or an amount missing on either side). Accepting = pressing the button on "
+                       "each card **with the suggested corrections**, saved to data/review_decisions.csv like any "
+                       "other decision (undo from Decisions).")
+            if elig.empty:
+                st.info("No recommendations can be approved in bulk.")
             else:
-                info = con.execute(f"""
-                    SELECT m.pair_id, a.company_name AS company_a, a.round_type AS round_a,
-                           a.amount_usd / 1e6 AS amount_a, a.match_date AS date_a,
-                           b.company_name AS company_b, b.round_type AS round_b,
-                           b.amount_usd / 1e6 AS amount_b, b.match_date AS date_b
-                    FROM match_candidates m
-                    JOIN normalized_deals a ON a.source_row_id = m.source_row_id_a
-                    JOIN normalized_deals b ON b.source_row_id = m.source_row_id_b
-                    WHERE m.pair_id IN ({",".join("?" * len(high_y))})""", high_y["pair_id"].tolist()).df()
-                view = info.merge(high_y, on="pair_id")
+                c1, c2, c3 = st.columns([1, 1, 1])
+                recs = c1.multiselect("Recommendation", ["Y", "N"], default=["Y", "N"], key="bulk_recs")
+                confs = c2.multiselect("Confidence", ["high", "medium"], default=["high", "medium"], key="bulk_confs")
+                select_all = c3.checkbox("Select all shown", value=False, key="bulk_select_all")
+                view = elig[elig["recommendation"].isin(recs) & elig["confidence"].isin(confs)].copy()
+                recs_by_pid = {p: prereviews[(a, b)] for p, a, b in
+                               zip(view["pair_id"], view["source_row_id_a"], view["source_row_id_b"])}
+                view["amount_a"] = view["amount_a"] / 1e6
+                view["amount_b"] = view["amount_b"] / 1e6
                 view["corrections"] = [
                     "; ".join(f"{side.upper()}: " + ", ".join(
                         f"{k.replace('_usd', '')} {('$%.2fM' % (v / 1e6)) if k == 'amount_usd' else v}"
                         for k, v in fix.items() if v and k != "source_url")
-                        for side, fix in corrections_of(r).items()) or "none"
-                    for r in view.to_dict("records")]
-                view.insert(0, "accept", False)
-                shown_cols = ["accept", "company_a", "round_a", "amount_a", "date_a", "company_b", "round_b",
-                              "amount_b", "date_b", "corrections", "source_url", "rationale", "pair_id"]
+                        for side, fix in corrections_of(recs_by_pid[p]).items()) or "none"
+                    for p in view["pair_id"]]
+                view["source_url"] = [recs_by_pid[p]["source_url"] or None for p in view["pair_id"]]
+                view["rationale"] = [recs_by_pid[p]["rationale"] for p in view["pair_id"]]
+                view.insert(0, "accept", select_all)
+                shown_cols = ["accept", "recommendation", "confidence", "company_a", "round_a", "amount_a", "date_a",
+                              "company_b", "round_b", "amount_b", "date_b", "corrections", "source_url", "rationale",
+                              "pair_id"]
                 edited = st.data_editor(
-                    view[shown_cols], hide_index=True, use_container_width=True, key="bulk_accept_editor",
+                    view[shown_cols], hide_index=True, use_container_width=True,
+                    key=f"bulk_editor_{select_all}_{'-'.join(recs)}_{'-'.join(confs)}",
                     disabled=[c for c in shown_cols if c != "accept"],
                     column_config={
                         "accept": st.column_config.CheckboxColumn("Accept", default=False),
+                        "recommendation": st.column_config.TextColumn("AI"),
                         "amount_a": st.column_config.NumberColumn("A ($M)", format="%.2f"),
                         "amount_b": st.column_config.NumberColumn("B ($M)", format="%.2f"),
                         "date_a": st.column_config.DateColumn("A date"),
@@ -606,16 +781,16 @@ try:
                         "source_url": st.column_config.LinkColumn("Source", display_text="open"),
                     })
                 chosen = edited[edited["accept"]]["pair_id"].tolist()
-                st.caption("Accepting = pressing **Match** on each card with the suggested corrections, "
-                           "saved to data/review_decisions.csv like any other decision (undo from Decisions).")
-                if st.button(f"Accept selected ({len(chosen)})", type="primary", disabled=not chosen,
-                             key="bulk_accept_btn"):
-                    by_pid = {r["pair_id"]: r for r in view.to_dict("records")}
+                n_cy = sum(recs_by_pid[p]["recommendation"] == "Y" for p in chosen)
+                if st.button(f"Accept selected ({n_cy} Match, {len(chosen) - n_cy} Not a match)", type="primary",
+                             disabled=not chosen, key="bulk_accept_btn"):
                     for cpid in chosen:
-                        record_decision(con, cfg, cpid, "confirmed", "accepted AI pre-review (high-confidence Y)",
-                                        rebuild=False, corrections=corrections_of(by_pid[cpid]))
+                        pr = recs_by_pid[cpid]
+                        record_decision(con, cfg, cpid, "confirmed" if pr["recommendation"] == "Y" else "rejected",
+                                        f"accepted AI pre-review (bulk, {pr['recommendation']} {pr['confidence']})",
+                                        rebuild=False, corrections=corrections_of(pr))
                     build_deals_and_companies(con, cfg)
-                    st.session_state["last_decision"] = f"Accepted {len(chosen)} pair(s) as Match"
+                    st.session_state["last_decision"] = f"Accepted {len(chosen)} AI recommendation(s)"
                     st.rerun()
 
     with t_master:

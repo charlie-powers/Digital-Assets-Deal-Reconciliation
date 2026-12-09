@@ -113,4 +113,5 @@ def tiny_cfg(cfg, tmp_path):
     return replace(cfg, sample_dir=sample, parquet_dir=tmp_path / "parquet",
                    database=tmp_path / "test.duckdb", review_decisions=tmp_path / "review_decisions.csv",
                    amount_verifications=tmp_path / "amount_verifications.csv",
-                   review_flags=tmp_path / "review_flags.csv", ai_prereview=tmp_path / "ai_prereview.csv")
+                   review_flags=tmp_path / "review_flags.csv", ai_prereview=tmp_path / "ai_prereview.csv",
+                   row_overrides=tmp_path / "row_overrides.csv")

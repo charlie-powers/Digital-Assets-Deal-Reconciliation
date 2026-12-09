@@ -42,6 +42,9 @@ paths:
   # AI pre-review of queued pairs: recommendation + suggested corrections + public source.
   # Shown on the review card; nothing is applied until the reviewer decides (COMMITTED).
   ai_prereview: data/ai_prereview.csv
+  # Manual data fixes for single rows (amount / company name / exclude), ids + public values
+  # only (COMMITTED). Reloaded whenever the database is opened; applied when deals are built.
+  row_overrides: data/row_overrides.csv
 
 ingest:
   # Deals below this size (USD) are excluded from matching. Rows are still kept in

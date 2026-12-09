@@ -2,8 +2,9 @@
 
 A web-research recommendation per pair, shown on the review card as a banner with the
 suggested row corrections pre-filled in the "Correct row A / B" boxes. NOTHING is applied
-until the reviewer presses Match / Not a match (or accepts high-confidence Y pairs in
-bulk; bulk "not a match" is never offered).
+until the reviewer presses Match / Not a match, decides a company in the Conflicts tab, or
+accepts recommendations in bulk (high / medium confidence, with the exceptions listed in
+queue_groups.py).
 
 Columns (opaque row ids + public web source + the researcher's own figures):
     source_row_id_a, source_row_id_b   the pair (as in match_candidates)

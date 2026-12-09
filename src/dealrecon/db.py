@@ -28,6 +28,7 @@ import pandas as pd
 
 from dealrecon.config import AppConfig
 from dealrecon.decisions_file import OVERRIDE_COLUMNS, import_review_decisions
+from dealrecon.overrides_file import load_row_overrides
 from dealrecon.verifications_file import load_amount_verifications
 
 SCHEMA_SQL = """
@@ -182,6 +183,18 @@ CREATE TABLE IF NOT EXISTS amount_verifications (
 );
 
 -- ---------------------------------------------------------------------------
+-- Manual row overrides. PERSISTENT; reloaded from data/row_overrides.csv on every open
+-- (see overrides_file.py). Original source values are never changed.
+CREATE TABLE IF NOT EXISTS row_overrides (
+    source_row_id  VARCHAR NOT NULL,
+    field          VARCHAR NOT NULL,   -- amount_usd | company_name | exclude
+    value          VARCHAR,
+    source_url     VARCHAR,
+    note           VARCHAR,
+    set_at         TIMESTAMP NOT NULL
+);
+
+-- ---------------------------------------------------------------------------
 -- Master companies (one per cluster of deals).
 CREATE TABLE IF NOT EXISTS companies (
     company_id               VARCHAR PRIMARY KEY,
@@ -332,6 +345,7 @@ def init_schema(con: duckdb.DuckDBPyConnection, cfg: AppConfig | None = None) ->
     if cfg is not None:
         import_review_decisions(con, cfg.review_decisions)
         load_amount_verifications(con, cfg.amount_verifications)
+        load_row_overrides(con, cfg.row_overrides)
 
 
 def replace_table(con: duckdb.DuckDBPyConnection, table: str, df: pd.DataFrame) -> None:

@@ -147,9 +147,19 @@ def date_discrepancies(con: duckdb.DuckDBPyConnection, f: DealFilters) -> pd.Dat
     return df[df["date_diff_days"] > 0].sort_values("date_diff_days", ascending=False)
 
 
+# Rows excluded by the latest manual row override (overrides_file.py).
+EXCLUDED_ROWS_SQL = """
+    SELECT source_row_id FROM (
+        SELECT source_row_id, value, row_number() OVER (PARTITION BY source_row_id ORDER BY set_at DESC) AS rn
+        FROM row_overrides WHERE field = 'exclude')
+    WHERE rn = 1 AND lower(value) = 'true'"""
+
+
 def review_queue(con: duckdb.DuckDBPyConnection, f: DealFilters) -> pd.DataFrame:
-    """Pairs waiting for review: possible tranches first, then flagged pairs, then highest score. Filters match if either side matches."""
-    clauses, params = ["m.status = 'needs_review'"], []
+    """Pairs waiting for review: possible tranches first, then flagged pairs, then highest score. Filters match if either side matches.
+    Pairs with a row excluded by a manual row override (not a funding round) are left out."""
+    clauses, params = ["m.status = 'needs_review'", f"m.source_row_id_a NOT IN ({EXCLUDED_ROWS_SQL})",
+                       f"m.source_row_id_b NOT IN ({EXCLUDED_ROWS_SQL})"], []
     if f.year_min is not None:
         clauses.append("greatest(a.match_year, b.match_year) >= ?"); params.append(f.year_min)
     if f.year_max is not None:
@@ -173,6 +183,24 @@ def review_queue(con: duckdb.DuckDBPyConnection, f: DealFilters) -> pd.DataFrame
         ORDER BY coalesce(m.auto_rule = 'tranche_check', false) DESC, (m.review_flag IS NOT NULL) DESC,
                  m.total_score DESC, m.pair_id
     """, params).df()
+
+
+def queued_pairs(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+    """Every queued pair (no filters) with both rows' values, for queue_groups (conflicts, duplicate
+    risk, bulk approval). Pairs with a row excluded by a manual row override are left out."""
+    return con.execute(f"""
+        SELECT m.pair_id, m.source_row_id_a, m.source_row_id_b, m.review_flag, m.total_score,
+               a.company_name AS company_a, b.company_name AS company_b,
+               a.source AS source_a, b.source AS source_b, a.round_type AS round_a, b.round_type AS round_b,
+               a.round_type_normalized AS round_norm_a, b.round_type_normalized AS round_norm_b,
+               a.match_date AS date_a, b.match_date AS date_b, a.amount_usd AS amount_a, b.amount_usd AS amount_b
+        FROM match_candidates m
+        JOIN normalized_deals a ON a.source_row_id = m.source_row_id_a
+        JOIN normalized_deals b ON b.source_row_id = m.source_row_id_b
+        WHERE m.status = 'needs_review'
+          AND m.source_row_id_a NOT IN ({EXCLUDED_ROWS_SQL}) AND m.source_row_id_b NOT IN ({EXCLUDED_ROWS_SQL})
+        ORDER BY m.total_score DESC, m.pair_id
+    """).df()
 
 
 def pair_detail(con: duckdb.DuckDBPyConnection, pair_id: str,

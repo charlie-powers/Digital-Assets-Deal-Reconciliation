@@ -34,6 +34,10 @@ DEALS
     2. a real close date (PitchBook Deal Date) -> "pitchbook"
     3. otherwise the EARLIEST announcement date of the highest-priority source in
        the deal (e.g. two Block rows of one deal)  -> "block_announced"
+  Manual row overrides (data/row_overrides.csv, see overrides_file.py): an excluded row is left
+  out entirely; a company_name override replaces that row's name; an amount override is a manual
+  amount for that row (latest wins, like a row correction), and a BLANK amount override drops the
+  row's source amount (e.g. a valuation recorded as the raise).
   Each row's own close / announce dates and amounts stay in deal_sources. amount_source
   says which rule gave the amount (manual | verified | pitchbook | block). date_diff_days
   is the spread of dates across the deal's source rows.
@@ -60,6 +64,7 @@ from dealrecon.config import AppConfig
 from dealrecon.decisions_file import CORRECTION_COLUMNS
 from dealrecon.verifications_file import MANUAL, TRUSTED, latest_verifications
 from dealrecon.db import replace_table
+from dealrecon.overrides_file import overrides_from_db
 from dealrecon.normalize import Normalizer
 
 log = logging.getLogger(__name__)
@@ -244,6 +249,40 @@ def row_corrections(con: duckdb.DuckDBPyConnection) -> dict[str, dict[str, dict[
     return out
 
 
+def apply_row_overrides(records: list[dict], ovr: dict[str, dict[str, dict[str, Any]]],
+                        verifs: dict[str, dict]) -> tuple[list[dict], dict[str, dict]]:
+    """Apply manual row overrides (overrides_file.py) to source-row records before merging.
+    Returns (records without excluded rows, verifs with amount overrides as manual amounts).
+    The records are copied; the caller's rows are not changed."""
+    if not ovr:
+        return records, verifs
+    verifs, out = dict(verifs), []
+    for r in records:
+        o = ovr.get(r["source_row_id"])
+        if not o:
+            out.append(r)
+            continue
+        if o.get("exclude", {}).get("value"):
+            continue
+        r = dict(r)
+        if (name := o.get("company_name")) is not None:
+            r["company_name"] = name["value"]
+        if (amt := o.get("amount_usd")) is not None:
+            if amt["value"] is None:
+                r["amount_usd"] = None
+                cur = verifs.get(r["source_row_id"])
+                if cur is not None and cur["confidence"] == MANUAL and pd.Timestamp(cur["verified_at"]) < amt["at"]:
+                    del verifs[r["source_row_id"]]
+            else:
+                cur = verifs.get(r["source_row_id"])
+                if cur is None or cur["confidence"] != MANUAL or pd.Timestamp(cur["verified_at"]) <= amt["at"]:
+                    verifs[r["source_row_id"]] = {"confidence": MANUAL, "verified_amount_usd": amt["value"],
+                                                  "verified_at": amt["at"], "source_url": amt["url"],
+                                                  "source_name": "Reviewer (row override)"}
+        out.append(r)
+    return out, verifs
+
+
 def fold_corrections(verifs: dict[str, dict], round_ovr: dict[str, dict],
                      fixes: dict[str, dict[str, dict[str, Any]]]) -> tuple[dict, dict, dict[str, dict]]:
     """Fold per-row corrections into the inputs of merge_fields: a corrected amount becomes a
@@ -420,6 +459,7 @@ def preview_merge(con: duckdb.DuckDBPyConnection, cfg: AppConfig, row_a: str, ro
                 value = float(v) if key == "amount" else (pd.Timestamp(v).normalize() if key == "date" else str(v).strip())
                 fixes.setdefault(rid, {})[key] = {"at": pd.Timestamp.max, "value": value, "url": None}
     verifs, rovr, date_fixes = fold_corrections(verifs, rovr, fixes)
+    rows, verifs = apply_row_overrides(rows, overrides_from_db(con), verifs)
     prio = {s: i for i, s in enumerate(cfg.source_priority)}
     return merge_fields(rows, prio, verifs, overrides, Normalizer(cfg.normalization), _stages(cfg), rovr,
                         date_fixes)
@@ -447,6 +487,10 @@ def preview_merged_date(con: duckdb.DuckDBPyConnection, cfg: AppConfig, row_a: s
 def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> dict[str, Any]:
     """Rebuild deals, deal_sources and companies from match_candidates."""
     rows = con.execute("SELECT * FROM normalized_deals WHERE included").df()
+    row_ovr = overrides_from_db(con)
+    excluded = {rid for rid, f in row_ovr.items() if f.get("exclude", {}).get("value")}
+    if excluded:   # not a funding round: out of the deals and the master list
+        rows = rows[~rows["source_row_id"].isin(excluded)].reset_index(drop=True)
     pairs = con.execute("""
         SELECT pair_id, source_row_id_a, source_row_id_b, status, decided_by, total_score
         FROM match_candidates
@@ -473,6 +517,9 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
     rovr = round_overrides(con)
     verifs, rovr, date_fixes = fold_corrections(verifs, rovr, row_corrections(con))
     stages = _stages(cfg)
+    if row_ovr:   # company names and amounts fixed by hand (excluded rows are already gone)
+        # (deal_sources keeps each row's original values; only the merged deal uses the fix)
+        _, verifs = apply_row_overrides([{"source_row_id": rid} for rid in row_ovr], row_ovr, verifs)
     conflict_pct = float(cfg.matching.get("amount_conflict_pct", 15))
 
     cols = ["_root", "source", "source_row_id", "company_name", "company_name_normalized", "website_domain",
@@ -490,10 +537,13 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
         i = j
 
         deal_id = _hash_id("D", min(r["source_row_id"] for r in g))
-        m = merge_fields(g, prio, verifs, overrides, norm, stages, rovr, date_fixes)
+        gm = g
+        if row_ovr and any(r["source_row_id"] in row_ovr for r in g):
+            gm, _ = apply_row_overrides(g, row_ovr, {})
+        m = merge_fields(gm, prio, verifs, overrides, norm, stages, rovr, date_fixes)
         verif = m["verification"]
         dates = [pd.Timestamp(r["match_date"]) for r in g if present(r["match_date"])]
-        amounts = [float(r["amount_usd"]) for r in g if present(r["amount_usd"])]
+        amounts = [float(r["amount_usd"]) for r in gm if present(r["amount_usd"])]
         diff_pct = ((max(amounts) - min(amounts)) / max(amounts) * 100) if amounts and max(amounts) else None
         domains = Counter(r["website_domain"] for r in g if present(r["website_domain"]))
         deal_records.append({
