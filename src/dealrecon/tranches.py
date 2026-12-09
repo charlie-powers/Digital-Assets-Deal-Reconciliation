@@ -88,7 +88,7 @@ def find_tranche_candidates(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> p
         amounts = g["amount_usd"].dropna().astype(float).tolist()
         if pd.isna(total) or not amounts or total <= (1 + tol) * min(amounts):
             continue
-        strong = bool(g["is_extension"].fillna(False).any() or g["amount_source"].iloc[0] == "manual"
+        strong = bool(g["is_extension"].fillna(False).any() or g["amount_source"].iloc[0] in ("manual", "ai_correction")
                       or _is_sum(amounts, tol))
         parts = [a for a in amounts if a < (1 - tol) * total]   # rows that are only part of the total
         company = by_company.get(g["company_id"].iloc[0])

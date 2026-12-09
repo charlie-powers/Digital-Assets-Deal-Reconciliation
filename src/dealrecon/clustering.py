@@ -13,12 +13,14 @@ DEALS
              -> stable across reruns as long as that row is still in the cluster.
   Merged values -- ONE function, merge_fields(), used for every merge (auto-merges,
   manual matches, and the review card's "If merged" preview):
-    amount        reviewer's manual amount (amount_verifications, confidence 'manual')
-                  > web-verified high/medium > PitchBook > Block
+    amount        reviewer's manual amount (amount_verifications 'manual', a row correction or a
+                  row override) > web-verified high/medium > an AI pre-review correction the
+                  reviewer accepted > PitchBook > Block
     company_name  the PitchBook name if a PitchBook row is in the deal, else the longest
                   name that is not truncated (ends in "..." or an ellipsis character)
-    round_type    a reviewer's round override (Match with "keep A's / B's round" or a typed
-                  round; latest decision wins) > the most specific: a known stage
+    round_type    a reviewer's round override (Match with "keep A's / B's round", a typed
+                  round or a row correction; latest wins) > an accepted AI round correction
+                  > the most specific: a known stage
                   (pre-seed .. series G+) beats other labels (token sale...), which beat
                   strategic, which beats unknown/blank; ties -> source priority
     investors     lead and other investors: union of all rows, de-duplicated on the
@@ -27,19 +29,27 @@ DEALS
   Per-row corrections (review card, "Correct row A / B", saved with Match OR Not a match;
   see row_corrections()): a corrected amount / round / date counts as a manual override of
   that row -- same priority as the reviewer's manual amount / round / date override, latest
-  wins -- for whatever deal the row ends up in.
+  wins -- for whatever deal the row ends up in. Corrections saved by accepting the AI
+  pre-review (bulk approval, decision note "accepted AI pre-review ...") or by the
+  auto-decide rules (note "auto-decided (R...") are AI corrections: they rank BELOW the
+  reviewer's own overrides and, for amounts, below a web-verified amount.
   close_date -- see pick_close_date():
     1. a reviewer's date override (Match with "keep A's / B's date") or corrected row date
        (latest wins)                     -> date_source "manual_<source>"
+    1b. an accepted AI date correction    -> "ai_<source>"
     2. a real close date (PitchBook Deal Date) -> "pitchbook"
-    3. otherwise the EARLIEST announcement date of the highest-priority source in
-       the deal (e.g. two Block rows of one deal)  -> "block_announced"
+    3. otherwise the EARLIEST Block announcement date (e.g. two Block rows of one deal)
+                                          -> "block_announced"
+    4. otherwise the earliest announcement date of the highest-priority source
+                                          -> e.g. "pitchbook_announced"
   Manual row overrides (data/row_overrides.csv, see overrides_file.py): an excluded row is left
   out entirely; a company_name override replaces that row's name; an amount override is a manual
   amount for that row (latest wins, like a row correction), and a BLANK amount override drops the
   row's source amount (e.g. a valuation recorded as the raise).
   Each row's own close / announce dates and amounts stay in deal_sources. amount_source
-  says which rule gave the amount (manual | verified | pitchbook | block). date_diff_days
+  says which rule gave the amount (manual | verified | ai_correction | pitchbook | block);
+  amount_from / date_from / round_from say the same in words for the Master list
+  ("manual", "verified: TechCrunch", "AI correction", "PitchBook", ...). date_diff_days
   is the spread of dates across the deal's source rows.
 
 COMPANIES
@@ -70,6 +80,26 @@ from dealrecon.normalize import Normalizer
 log = logging.getLogger(__name__)
 
 UNKNOWN = "unknown"
+AI_CORRECTION = "ai_correction"    # verification level of an accepted AI pre-review amount
+# Decision notes of corrections that came from the AI pre-review, not typed by the reviewer.
+AI_NOTE_PREFIXES = ("accepted AI pre-review", "auto-decided (R")
+SOURCE_LABELS = {"pitchbook": "PitchBook", "block": "The Block"}
+_RANK = {"manual": 1, "ai": 0}
+
+
+def correction_origin(note: Any) -> str:
+    """'ai' for a decision saved by accepting the AI pre-review (bulk approval or the
+    auto-decide rules), else 'manual'."""
+    return "ai" if isinstance(note, str) and note.startswith(AI_NOTE_PREFIXES) else "manual"
+
+
+def _newer_or_stronger(new: dict, cur: dict | None) -> bool:
+    """True if `new` should replace `cur`: a manual entry beats an AI one; within a level
+    the latest wins."""
+    if cur is None:
+        return True
+    rn, rc = _RANK[new.get("origin", "manual")], _RANK[cur.get("origin", "manual")]
+    return rn > rc or (rn == rc and pd.Timestamp(new["at"]) >= pd.Timestamp(cur["at"]))
 
 
 def _hash_id(prefix: str, key: str) -> str:
@@ -170,25 +200,32 @@ def _present(v: Any) -> bool:
 
 
 def date_overrides(con: duckdb.DuckDBPyConnection) -> dict[str, Any]:
-    """source_row_id -> decided_at, for rows whose date a reviewer chose to keep.
+    """source_row_id -> {"at": decided_at, "origin": "manual" | "ai"}, for rows whose date a
+    reviewer chose to keep.
 
     Only the latest decision per pair counts, and only if it is a confirm with
     date_from_row set (an undo or a later reject drops the override)."""
     rows = con.execute("""
-        SELECT date_from_row, decided_at FROM (
+        SELECT date_from_row, decided_at, note FROM (
             SELECT *, row_number() OVER (PARTITION BY source_row_id_a, source_row_id_b
                                          ORDER BY decided_at DESC, review_id DESC) AS rn
             FROM review_log WHERE decision IN ('confirmed', 'rejected', 'reset')
         ) WHERE rn = 1 AND decision = 'confirmed' AND date_from_row IS NOT NULL
+        ORDER BY decided_at
     """).fetchall()
-    return {rid: at for rid, at in rows}
+    out: dict[str, Any] = {}
+    for rid, at, note in rows:
+        o = {"at": at, "origin": correction_origin(note)}
+        if _newer_or_stronger(o, out.get(rid)):
+            out[rid] = o
+    return out
 
 
 def round_overrides(con: duckdb.DuckDBPyConnection) -> dict[str, dict[str, Any]]:
     """source_row_id -> {at, from_row, typed} for both rows of every pair whose latest
     decision is a confirm with a round override (an undo or a later reject drops it)."""
     rows = con.execute("""
-        SELECT source_row_id_a, source_row_id_b, decided_at, round_from_row, round_typed FROM (
+        SELECT source_row_id_a, source_row_id_b, decided_at, round_from_row, round_typed, note FROM (
             SELECT *, row_number() OVER (PARTITION BY source_row_id_a, source_row_id_b
                                          ORDER BY decided_at DESC, review_id DESC) AS rn
             FROM review_log WHERE decision IN ('confirmed', 'rejected', 'reset')
@@ -196,23 +233,26 @@ def round_overrides(con: duckdb.DuckDBPyConnection) -> dict[str, dict[str, Any]]
           AND (round_from_row IS NOT NULL OR round_typed IS NOT NULL)
     """).fetchall()
     out: dict[str, dict[str, Any]] = {}
-    for a, b, at, from_row, typed in rows:
-        o = {"at": at, "from_row": from_row, "typed": typed}
+    for a, b, at, from_row, typed, note in rows:
+        o = {"at": at, "from_row": from_row, "typed": typed, "origin": correction_origin(note)}
         for rid in (a, b):
-            if rid not in out or pd.Timestamp(at) > pd.Timestamp(out[rid]["at"]):
-                out[rid] = o
+            cur = out.get(rid)
+            if cur is None or _RANK[o["origin"]] > _RANK[cur["origin"]] or (
+                    _RANK[o["origin"]] == _RANK[cur["origin"]] and pd.Timestamp(at) > pd.Timestamp(cur["at"])):
+                out[rid] = o   # manual beats AI; within a level the strictly newer one wins
     return out
 
 
 def _pick_round_override(rows: list[dict], round_ovr: dict[str, dict] | None,
                          norm: Normalizer | None = None) -> tuple[Any, Any] | None:
-    """(round_type, is_extension) from the latest reviewer override touching the deal, or None.
+    """(round_type, is_extension) from the reviewer's latest round override touching the deal
+    (an accepted AI round correction only if the reviewer set none), or None.
     A typed round is normalized like the source labels ("Series E" / "Seed Round" -> "series E" /
     "seed") when the normalizer recognizes it; otherwise the typed text is kept."""
     found = [round_ovr[r["source_row_id"]] for r in rows if round_ovr and r["source_row_id"] in round_ovr]
     if not found:
         return None
-    o = max(found, key=lambda o: pd.Timestamp(o["at"]))
+    o = max(found, key=lambda o: (_RANK[o.get("origin", "manual")], pd.Timestamp(o["at"])))
     if o.get("typed"):
         if norm is not None:
             info = norm.round_type(o["typed"])
@@ -227,14 +267,16 @@ def _pick_round_override(rows: list[dict], round_ovr: dict[str, dict] | None,
 
 
 def row_corrections(con: duckdb.DuckDBPyConnection) -> dict[str, dict[str, dict[str, Any]]]:
-    """source_row_id -> {"amount" | "date" | "round": {"at", "value", "url"}}: the reviewer's
-    per-row corrections from the review card (saved with Match or Not a match).
+    """source_row_id -> {"amount" | "date" | "round": {"at", "value", "url", "origin"}}: the
+    per-row corrections from the review card (saved with Match or Not a match). origin is
+    'ai' when the decision accepted the AI pre-review, else 'manual'; a manual correction
+    beats an AI one of the same field.
 
     Only the latest decision per pair counts (an undo drops that pair's corrections); across
     pairs, the latest correction of each field of a row wins."""
     cols = ", ".join(CORRECTION_COLUMNS)
     rows = con.execute(f"""
-        SELECT source_row_id_a, source_row_id_b, decided_at, {cols} FROM (
+        SELECT source_row_id_a, source_row_id_b, decided_at, note, {cols} FROM (
             SELECT *, row_number() OVER (PARTITION BY source_row_id_a, source_row_id_b
                                          ORDER BY decided_at DESC, review_id DESC) AS rn
             FROM review_log WHERE decision IN ('confirmed', 'rejected', 'reset')
@@ -249,9 +291,10 @@ def row_corrections(con: duckdb.DuckDBPyConnection) -> dict[str, dict[str, dict[
                 if not _present(v) or not str(v).strip():
                     continue
                 value = float(v) if key == "amount" else (pd.Timestamp(v).normalize() if key == "date" else str(v))
-                fix = {"at": r["decided_at"], "value": value, "url": url if _present(url) else None}
+                fix = {"at": r["decided_at"], "value": value, "url": url if _present(url) else None,
+                       "origin": correction_origin(r["note"])}
                 cur = out.setdefault(rid, {}).get(key)
-                if cur is None or pd.Timestamp(fix["at"]) >= pd.Timestamp(cur["at"]):
+                if _newer_or_stronger(fix, cur):
                     out[rid][key] = fix
     return out
 
@@ -293,19 +336,26 @@ def apply_row_overrides(records: list[dict], ovr: dict[str, dict[str, dict[str, 
 def fold_corrections(verifs: dict[str, dict], round_ovr: dict[str, dict],
                      fixes: dict[str, dict[str, dict[str, Any]]]) -> tuple[dict, dict, dict[str, dict]]:
     """Fold per-row corrections into the inputs of merge_fields: a corrected amount becomes a
-    'manual' verification of that row, a corrected round a typed round override of that row
-    (each only if newer than what is there). Returns (verifs, round_ovr, date_fixes)."""
+    'manual' verification of that row (an AI correction: an 'ai_correction' entry under the key
+    "ai:<row id>", so it never hides a web verification of the row), a corrected round a typed
+    round override of that row (manual beats AI; within a level only if newer).
+    Returns (verifs, round_ovr, date_fixes)."""
     verifs, round_ovr, date_fixes = dict(verifs), dict(round_ovr), {}
     for rid, f in fixes.items():
         if (a := f.get("amount")) is not None:
-            cur = verifs.get(rid)
-            if cur is None or cur["confidence"] != MANUAL or pd.Timestamp(a["at"]) >= pd.Timestamp(cur["verified_at"]):
-                verifs[rid] = {"confidence": MANUAL, "verified_amount_usd": a["value"], "verified_at": a["at"],
-                               "source_url": a["url"], "source_name": "Reviewer (row correction)"}
+            if a.get("origin") == "ai":
+                verifs["ai:" + rid] = {"confidence": AI_CORRECTION, "verified_amount_usd": a["value"],
+                                       "verified_at": a["at"], "source_url": a["url"],
+                                       "source_name": "AI pre-review correction"}
+            else:
+                cur = verifs.get(rid)
+                if cur is None or cur["confidence"] != MANUAL or pd.Timestamp(a["at"]) >= pd.Timestamp(cur["verified_at"]):
+                    verifs[rid] = {"confidence": MANUAL, "verified_amount_usd": a["value"], "verified_at": a["at"],
+                                   "source_url": a["url"], "source_name": "Reviewer (row correction)"}
         if (r := f.get("round")) is not None:
-            cur = round_ovr.get(rid)
-            if cur is None or pd.Timestamp(r["at"]) >= pd.Timestamp(cur["at"]):
-                round_ovr[rid] = {"at": r["at"], "from_row": None, "typed": r["value"]}
+            o = {"at": r["at"], "from_row": None, "typed": r["value"], "origin": r.get("origin", "manual")}
+            if _newer_or_stronger(o, round_ovr.get(rid)):
+                round_ovr[rid] = o
         if (d := f.get("date")) is not None:
             date_fixes[rid] = d
     return verifs, round_ovr, date_fixes
@@ -322,19 +372,28 @@ def pick_close_date(rows: list[dict], prio: dict[str, int],
     for r in rows:
         rid = r["source_row_id"]
         if rid in overrides:
+            o = overrides[rid]
+            at, origin = (o["at"], o.get("origin", "manual")) if isinstance(o, dict) else (o, "manual")
             date = r["close_date"] if _present(r["close_date"]) else r["announce_date"]
-            manual.append((pd.Timestamp(overrides[rid]), date, r["source"],
-                           f"reviewer kept the {r['source']} row's date"))
+            who = "reviewer" if origin == "manual" else "accepted AI pre-review"
+            manual.append((_RANK[origin], pd.Timestamp(at), date, r["source"], origin,
+                           f"{who} kept the {r['source']} row's date"))
         if rid in date_fixes:
-            manual.append((pd.Timestamp(date_fixes[rid]["at"]), date_fixes[rid]["value"], r["source"],
-                           f"reviewer's corrected date for the {r['source']} row"))
-    if manual:
-        _, date, source, rule = max(manual, key=lambda m: m[0])   # latest manual choice wins
-        return date, f"manual_{source}", rule
+            fx = date_fixes[rid]
+            origin = fx.get("origin", "manual")
+            who = "reviewer's" if origin == "manual" else "accepted AI"
+            manual.append((_RANK[origin], pd.Timestamp(fx["at"]), fx["value"], r["source"], origin,
+                           f"{who} corrected date for the {r['source']} row"))
+    if manual:   # the reviewer's latest choice wins; an AI correction only if the reviewer set none
+        _, _, date, source, origin, rule = max(manual, key=lambda m: (m[0], m[1]))
+        return date, f"{'manual' if origin == 'manual' else 'ai'}_{source}", rule
     ordered = sorted(rows, key=lambda r: (prio.get(r["source"], len(prio)), r["source_row_id"]))
     close_row = next((r for r in ordered if _present(r["close_date"])), None)
     if close_row is not None:
         return close_row["close_date"], close_row["source"], f"{close_row['source']} close date (Deal Date)"
+    block = [r["announce_date"] for r in ordered if r["source"] == "block" and _present(r["announce_date"])]
+    if block:
+        return min(block, key=pd.Timestamp), "block_announced", "earliest block announce date"
     top = ordered[0]["source"]
     dated = [r["announce_date"] for r in ordered if r["source"] == top and _present(r["announce_date"])]
     date = min(dated, key=pd.Timestamp) if dated else None
@@ -367,16 +426,18 @@ def _pick_name(rows: list[dict]) -> Any:
 
 def _pick_verification(rows: list[dict], verifs: dict[str, dict]) -> tuple[dict | None, dict | None]:
     """(verification that sets the amount, verification to show). Manual beats
-    high/medium regardless of date; within a level the latest wins."""
+    high/medium regardless of date, which beats an accepted AI correction; within a level
+    the latest wins. AI corrections never count as the verification to show."""
     found = [verifs[r["source_row_id"]] for r in rows if r["source_row_id"] in verifs]
+    ai = [verifs["ai:" + r["source_row_id"]] for r in rows if "ai:" + r["source_row_id"] in verifs]
 
     def latest(vs):
         return max(vs, key=lambda v: pd.Timestamp(v["verified_at"])) if vs else None
 
     manual = latest([v for v in found if v["confidence"] == MANUAL and _present(v["verified_amount_usd"])])
     trusted = latest([v for v in found if v["confidence"] in TRUSTED and _present(v["verified_amount_usd"])])
-    used = manual or trusted
-    return used, used or latest(found)
+    used = manual or trusted or latest([v for v in ai if _present(v["verified_amount_usd"])])
+    return used, (manual or trusted or latest(found))
 
 
 def merge_fields(rows: list[dict], prio: dict[str, int], verifs: dict[str, dict] | None = None,
@@ -393,10 +454,18 @@ def merge_fields(rows: list[dict], prio: dict[str, int], verifs: dict[str, dict]
     amount_row = next((r for r in g if _present(r.get("amount_usd"))), None)
     amount_usd = float(amount_row["amount_usd"]) if amount_row is not None else None
     amount_source = amount_row["source"] if amount_row is not None else None
+    amount_from = SOURCE_LABELS.get(amount_source, amount_source) if amount_source else None
     used, shown = _pick_verification(g, verifs or {})
     if used is not None:
         amount_usd = float(used["verified_amount_usd"])
-        amount_source = "manual" if used["confidence"] == MANUAL else "verified"
+        if used["confidence"] == MANUAL:
+            amount_source, amount_from = "manual", "manual"
+        elif used["confidence"] == AI_CORRECTION:
+            amount_source, amount_from = AI_CORRECTION, "AI correction"
+        else:
+            name = used.get("source_name")
+            amount_source = "verified"
+            amount_from = f"verified: {name}" if _present(name) and str(name).strip() else "verified"
     cats = []
     for r in g:
         c = r.get("source_category")
@@ -406,17 +475,24 @@ def merge_fields(rows: list[dict], prio: dict[str, int], verifs: dict[str, dict]
     rnd = rnd if _present(rnd) else UNKNOWN
     is_ext = bool(rnd_row.get("is_extension")) if _present(rnd_row.get("is_extension")) else False
     round_source = "rule"
+    round_from = SOURCE_LABELS.get(rnd_row["source"], rnd_row["source"]) if rnd != UNKNOWN else None
     if (ovr := _pick_round_override(g, round_ovr, norm)) is not None:
-        (rnd, is_ext), round_source = ovr, "manual"
+        found = [round_ovr[r["source_row_id"]] for r in g if r["source_row_id"] in round_ovr]
+        ai_only = all(o.get("origin") == "ai" for o in found)
+        (rnd, is_ext) = ovr
+        round_source, round_from = ("ai_correction", "AI correction") if ai_only else ("manual", "manual")
     out = {
         "company_name": _pick_name(g),
         "round_type": rnd,
         "is_extension": is_ext,
         "round_source": round_source,
+        "round_from": round_from,
         "amount_usd": amount_usd,
         "amount_source": amount_source,
+        "amount_from": amount_from,
         "close_date": close_date,
         "date_source": date_source,
+        "date_from": date_label(date_source),
         "date_rule": date_rule,
         "verification": shown,
         "source_categories": " | ".join(cats) or None,
@@ -425,6 +501,20 @@ def merge_fields(rows: list[dict], prio: dict[str, int], verifs: dict[str, dict]
         out["lead_investors"] = _merge_investors([r.get("lead_investors") for r in g], norm)
         out["investors"] = _merge_investors([r.get("investors") for r in g], norm)
     return out
+
+
+def date_label(date_source: Any) -> str | None:
+    """Master list "Date from" for a date_source value."""
+    if not isinstance(date_source, str) or not date_source:
+        return None
+    if date_source.startswith("manual_"):
+        return "manual"
+    if date_source.startswith("ai_"):
+        return "AI correction"
+    if date_source.endswith("_announced"):
+        src = date_source[: -len("_announced")]
+        return f"{SOURCE_LABELS.get(src, src)} (earliest announced date)"
+    return f"{SOURCE_LABELS.get(date_source, date_source)} close date"
 
 
 def _stages(cfg: AppConfig) -> list[str]:
@@ -564,8 +654,11 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
             "amount_usd": m["amount_usd"],
             "amount_disclosed": m["amount_usd"] is not None,
             "amount_source": m["amount_source"],
+            "amount_from": m["amount_from"],
             "close_date": m["close_date"],
             "date_source": m["date_source"],
+            "date_from": m["date_from"],
+            "round_from": m["round_from"],
             "date_diff_days": int((max(dates) - min(dates)).days) if dates else 0,
             "amount_diff_pct": diff_pct,
             "amount_conflict": bool(len(amounts) > 1 and diff_pct is not None and diff_pct > conflict_pct),

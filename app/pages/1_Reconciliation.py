@@ -836,8 +836,9 @@ try:
         mdf, mcols = master_list(con, cfg)
         st.caption("One row per deal. **Consolidation** = the reconciled values (merge rules, verified and "
                    "manual amounts, your review decisions). **PitchBook** and **The Block** = each source's "
-                   "original values, never edited. Pairs still in the review queue stay separate rows until "
-                   "you decide them. Consolidation category is filled only when both sources' categories "
+                   "original values, never edited. Status says whether the deal was reviewed, auto-merged, "
+                   "is still a possible duplicate in the queue, or is unique. Pairs still in the review queue "
+                   "stay separate rows until you decide them. Consolidation category is filled only when both sources' categories "
                    "match exactly (ignoring case).")
         st.markdown(
             "".join(f'<span style="{GROUP_STYLE[g]}; padding: 2px 10px; margin-right: 8px; border-radius: 4px;">'
@@ -847,8 +848,10 @@ try:
         search = m1.text_input("Search company (any group)", key="master_search")
         coverage = m2.selectbox("Sources", ["All", "Both", "PitchBook only", "The Block only"], key="master_cov")
         category = m3.selectbox("Consolidation category", ["All", "Filled", "Blank"], key="master_cat")
-        extra = st.multiselect("Optional columns", mcols["optional"], key="master_extra",
-                               help="Other raw category fields, rule sources and row ids.")
+        extra = st.multiselect("More columns", mcols["optional"], key="master_extra",
+                               help="Every other original column of each source, where each consolidated "
+                                    "value came from (Amount / Date / Round from), sources, deal and row ids. "
+                                    "The CSV export always has all of them.")
         mview = filter_master(mdf, search or None, None if coverage == "All" else coverage,
                               None if category == "All" else category,
                               (f.year_min, f.year_max) if f.year_min is not None else None, f.round_types)
@@ -864,7 +867,9 @@ try:
         ms = master_summary(mview)
         st.caption(f"**{ms['deals']:,} deals** · {ms['both']:,} in both sources · {ms['pitchbook_only']:,} "
                    f"PitchBook only · {ms['block_only']:,} The Block only · {ms['block_dupes']:,} with merged "
-                   f"Block rows · {ms['category_filled']:,} with a consolidation category")
+                   f"Block rows · {ms['category_filled']:,} with a consolidation category  
+"
+                   + " · ".join(f"{n:,} {s}" for s, n in ms["status"].items()))
         page_size = 500
         pages = max(1, math.ceil(len(mview) / page_size))
         pc1, pc2 = st.columns([1, 5])
@@ -882,7 +887,7 @@ try:
             elif c.endswith("rows merged"):
                 fmt[c] = st.column_config.NumberColumn(c, format="%d")
         st.dataframe(styler, use_container_width=True, hide_index=True, height=560, column_config=fmt)
-        st.download_button("Download CSV (all filtered rows, columns shown)", export_master_csv(mview, shown),
+        st.download_button("Download CSV (all filtered rows, all columns)", export_master_csv(mview, mcols["export"]),
                            "master_list.csv", "text/csv", key="dl_master", type="primary")
 
     with t_matched:

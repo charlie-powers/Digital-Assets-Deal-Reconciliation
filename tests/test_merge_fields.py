@@ -142,3 +142,42 @@ def test_round_override_only_on_confirm_with_pair_rows(tiny_cfg):
             record_decision(con, tiny_cfg, pid, "rejected", round_typed="seed")
         with pytest.raises(ValueError):
             record_decision(con, tiny_cfg, pid, "confirmed", round_from_row="block:not-in-pair")
+
+
+def test_ai_corrections_rank_below_reviewer_and_verified():
+    """Spec: amount manual > verified high/medium > accepted AI correction > PitchBook > Block;
+    round and date: reviewer > accepted AI correction > source rules. Source-of-value labels."""
+    from dealrecon.clustering import correction_origin, fold_corrections
+    assert correction_origin("accepted AI pre-review (bulk, Y medium)") == "ai"
+    assert correction_origin("auto-decided (R7): amounts within 20%") == "ai"
+    assert correction_origin(None) == correction_origin("my note") == "manual"
+    rows = [row("block", "b1", amount_usd=2e6, announce_date=pd.Timestamp("2024-02-01")),
+            row("pitchbook", "p1", amount_usd=3e6, close_date=pd.Timestamp("2024-01-15"))]
+    ai_fix = {"p1": {"amount": {"at": pd.Timestamp("2026-12-09"), "value": 7e6, "url": None, "origin": "ai"}}}
+    v, r, d = fold_corrections({}, {}, ai_fix)
+    m = merge_fields(rows, PRIO, v, round_ovr=r, date_fixes=d)
+    assert (m["amount_usd"], m["amount_source"], m["amount_from"]) == (7e6, "ai_correction", "AI correction")
+    v, r, d = fold_corrections({"b1": ver("medium", 4e6, "2026-01-01")}, {}, ai_fix)
+    m = merge_fields(rows, PRIO, v, round_ovr=r, date_fixes=d)
+    assert (m["amount_usd"], m["amount_from"]) == (4e6, "verified: x")               # verified > AI
+    assert m["date_from"] == "PitchBook close date" and m["round_from"] == "PitchBook"
+    # round: an older reviewer round beats a newer AI round
+    rovr = {"p1": {"at": pd.Timestamp("2026-01-01"), "from_row": None, "typed": "series A", "origin": "manual"},
+            "b1": {"at": pd.Timestamp("2026-12-09"), "from_row": None, "typed": "series B", "origin": "ai"}}
+    m = merge_fields(rows, PRIO, round_ovr=rovr)
+    assert (m["round_type"], m["round_from"]) == ("series A", "manual")
+    # date: an older reviewer date beats a newer AI date; AI date beats the PitchBook close date
+    fixes = {"b1": {"at": pd.Timestamp("2026-12-09"), "value": pd.Timestamp("2024-03-01"), "origin": "ai"}}
+    m = merge_fields(rows, PRIO, date_fixes=fixes)
+    assert (m["close_date"], m["date_from"]) == (pd.Timestamp("2024-03-01"), "AI correction")
+    m = merge_fields(rows, PRIO, overrides={"b1": {"at": pd.Timestamp("2026-01-01"), "origin": "manual"}},
+                     date_fixes=fixes)
+    assert (m["close_date"], m["date_from"]) == (pd.Timestamp("2024-02-01"), "manual")
+
+
+def test_no_close_date_uses_earliest_block_before_pitchbook_announced():
+    rows = [row("pitchbook", "p1", announce_date=pd.Timestamp("2024-01-01")),
+            row("block", "b1", announce_date=pd.Timestamp("2024-03-01")),
+            row("block", "b2", announce_date=pd.Timestamp("2024-02-01"))]
+    m = merge_fields(rows, PRIO)
+    assert (m["close_date"], m["date_from"]) == (pd.Timestamp("2024-02-01"), "The Block (earliest announced date)")

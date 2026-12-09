@@ -1,8 +1,25 @@
 """Master list: one row per deal, three column groups side by side.
 
-    Consolidation   the reconciled deal (deals table): company, amount, round, date, category
+    Consolidation   the reconciled deal (deals table): company, date, round, amount, category,
+                    status
     PitchBook       the PitchBook row's ORIGINAL values (raw_deals, never edited)
     The Block       the Block row's ORIGINAL values (raw_deals, never edited)
+
+Default columns per group: Company, Date, Round, Amount ($M), Category (+ Consolidation Status,
++ "Block rows merged"). Every other original column of each source (raw_deals.raw_record) is an
+optional column, and so are the Consolidation "Amount from" / "Date from" / "Round from" (where
+each consolidated value came from), Sources and Deal ID. groups["export"] = every column, in
+group order: the CSV export.
+
+A source Round is the source's own label; a label the ingest reads as blank for matching
+(e.g. The Block's "Unknown") is still shown as written.
+
+Status (Consolidation):
+    unreviewed possible duplicate  a row of the deal is in a pair still waiting for review
+    reviewed                       a row of the deal is in a pair a reviewer (or the review
+                                   rules) decided -- Match or Not a match
+    auto-merged                    several source rows merged by the algorithm, no review
+    unique                         one source row, no possible duplicate
 
 * A deal found in only one source has the other source's group blank.
 * Several rows of one source merged into the deal (within-source duplicates): that
@@ -11,7 +28,7 @@
 * Pairs still waiting for review are not merged, so they stay separate rows until decided.
 * Source category per group = the column map's master_category for that source
   (real data: PitchBook "Primary PitchBook Industry Code", Block "Subcategory");
-  master_extra_categories are offered as optional columns.
+  every other raw column (incl. master_extra_categories) is an optional column.
 * Consolidation category = the two source categories when they match exactly
   (ignoring case and surrounding spaces), else blank -- the taxonomy fills it later.
 
@@ -22,6 +39,7 @@ from raw_deals.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import duckdb
@@ -30,7 +48,8 @@ import pandas as pd
 from dealrecon.config import AppConfig
 
 GROUPS = {"consolidation": "Consolidation", "pitchbook": "PitchBook", "block": "The Block"}
-FIELDS = ["Company", "Amount ($M)", "Round", "Date", "Category"]
+FIELDS = ["Company", "Date", "Round", "Amount ($M)", "Category"]
+STATUSES = ["reviewed", "auto-merged", "unreviewed possible duplicate", "unique"]
 SEP = ": "
 
 
@@ -49,9 +68,32 @@ def _json_path(column: str) -> str:
     return '$."' + column.replace('"', '\\"') + '"'
 
 
+def _headers(spec: Any) -> list[str]:
+    if spec is None:
+        return []
+    return [str(s) for s in spec] if isinstance(spec, list) else [str(spec)]
+
+
+def _shown_headers(cfg: AppConfig, source: str) -> set[str]:
+    """Raw headers already shown as one of the group's default fields (not repeated as
+    optional raw columns)."""
+    s = cfg.sources.get(source) or {}
+    c = s.get("columns") or {}
+    out = set(_headers(c.get("company_name")) + _headers(c.get("amount")))
+    out |= set(_headers(c.get("close_date") if source == "pitchbook" else
+                        (c.get("close_date") or c.get("announce_date"))))
+    if len(_headers(c.get("round_type"))) == 1:
+        out |= set(_headers(c.get("round_type")))
+    main, _ = _cat_columns(cfg, source)
+    if main:
+        out.add(main)
+    return out
+
+
 def master_list(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> tuple[pd.DataFrame, dict[str, list[str]]]:
     """(master DataFrame, column groups). Groups: 'default' (the 3 x 5 layout plus Block
-    rows merged), 'optional' (raw category extras, ids, rule sources)."""
+    rows merged + Status), "optional" (every other raw column, ids, where values came from),
+    "export" (all of them, in group order)."""
     sources = ["pitchbook", "block"]
     cats = {s: _cat_columns(cfg, s) for s in sources}
 
@@ -60,16 +102,21 @@ def master_list(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> tuple[pd.Data
             return "NULL"
         return f"nullif(trim(json_extract_string(r.source_categories, '{_json_path(column)}')), '')"
 
+    def round_expr(s: str) -> str:
+        heads = _headers(((cfg.sources.get(s) or {}).get("columns") or {}).get("round_type"))
+        if len(heads) != 1:
+            return "r.round_type"
+        return f"coalesce(r.round_type, nullif(trim(json_extract_string(r.raw_record, '{_json_path(heads[0])}')), ''))"
+
     per_source = []
     for s in sources:
-        main, extra = cats[s]
-        extras = "".join(f", {cat_expr(c)} AS \"x_{i}\"" for i, c in enumerate(extra))
+        main, _ = cats[s]
         # PitchBook's date is its Deal Date (close); The Block's "Deal Date" is an announce date.
         date = "r.close_date" if s == "pitchbook" else "coalesce(r.close_date, r.announce_date)"
         per_source.append(f"""
             {s} AS (
-                SELECT ds.deal_id, r.source_row_id, r.company_name, r.amount_usd, r.round_type,
-                       {date} AS date, r.announce_date, {cat_expr(main)} AS category {extras},
+                SELECT ds.deal_id, r.source_row_id, r.company_name, r.amount_usd, {round_expr(s)} AS round_type,
+                       {date} AS date, r.announce_date, {cat_expr(main)} AS category, r.raw_record,
                        count(*) OVER (PARTITION BY ds.deal_id) AS n_rows,
                        row_number() OVER (PARTITION BY ds.deal_id
                                           ORDER BY coalesce(r.close_date, r.announce_date) NULLS LAST,
@@ -80,19 +127,21 @@ def master_list(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> tuple[pd.Data
 
     select = [
         f'd.company_name AS "{col("consolidation", "Company")}"',
-        f'd.amount_usd / 1e6 AS "{col("consolidation", "Amount ($M)")}"',
-        f'd.round_type AS "{col("consolidation", "Round")}"',
         f'd.close_date AS "{col("consolidation", "Date")}"',
+        f'd.round_type AS "{col("consolidation", "Round")}"',
+        f'd.amount_usd / 1e6 AS "{col("consolidation", "Amount ($M)")}"',
         f'''CASE WHEN lower(pitchbook.category) = lower(block.category) THEN pitchbook.category END
             AS "{col("consolidation", "Category")}"''',
+        f'''CASE WHEN st.pending THEN 'unreviewed possible duplicate' WHEN st.reviewed THEN 'reviewed'
+                 WHEN d.n_source_rows > 1 THEN 'auto-merged' ELSE 'unique' END
+            AS "{col("consolidation", "Status")}"''',
     ]
-    optional = []
     for s in sources:
         select += [
             f'{s}.company_name AS "{col(s, "Company")}"',
-            f'{s}.amount_usd / 1e6 AS "{col(s, "Amount ($M)")}"',
-            f'{s}.round_type AS "{col(s, "Round")}"',
             f'{s}.date AS "{col(s, "Date")}"',
+            f'{s}.round_type AS "{col(s, "Round")}"',
+            f'{s}.amount_usd / 1e6 AS "{col(s, "Amount ($M)")}"',
             f'{s}.category AS "{col(s, "Category")}"',
         ]
     block_rows = col("block", "Block rows merged")
@@ -101,15 +150,11 @@ def master_list(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> tuple[pd.Data
     default = [c.rsplit(' AS "', 1)[1].rstrip('"') for c in select]
 
     # optional columns
-    opt_select = [f'pitchbook.n_rows AS "{pb_rows}"',
-                  f'pitchbook.announce_date AS "{col("pitchbook", "Announced date")}"']
-    for s in sources:
-        for i, c in enumerate(cats[s][1]):
-            label = f"{c} field" if c in FIELDS else c   # e.g. Block "Category" vs the group's Category
-            opt_select.append(f'{s}."x_{i}" AS "{col(s, label)}"')
+    opt_select = [f'pitchbook.n_rows AS "{pb_rows}"']
     opt_select += [
-        f'd.amount_source AS "{col("consolidation", "Amount from")}"',
-        f'd.date_source AS "{col("consolidation", "Date from")}"',
+        f'd.amount_from AS "{col("consolidation", "Amount from")}"',
+        f'd.date_from AS "{col("consolidation", "Date from")}"',
+        f'd.round_from AS "{col("consolidation", "Round from")}"',
         f'd.source_coverage AS "{col("consolidation", "Sources")}"',
         f'd.deal_id AS "{col("consolidation", "Deal ID")}"',
         f'pitchbook.source_row_id AS "{col("pitchbook", "Row ID")}"',
@@ -117,16 +162,54 @@ def master_list(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> tuple[pd.Data
     ]
     optional = [c.rsplit(' AS "', 1)[1].rstrip('"') for c in opt_select]
 
+    status_cte = """
+        pair_rows AS (
+            SELECT source_row_id_a AS rid, status, decided_by FROM match_candidates
+            UNION ALL SELECT source_row_id_b, status, decided_by FROM match_candidates
+        ),
+        st AS (
+            SELECT ds.deal_id, coalesce(bool_or(p.status = 'needs_review'), false) AS pending,
+                   coalesce(bool_or(p.decided_by = 'manual'), false) AS reviewed
+            FROM deal_sources ds LEFT JOIN pair_rows p ON p.rid = ds.source_row_id
+            GROUP BY ds.deal_id
+        )"""
+    raw_select = ", pitchbook.raw_record AS _raw_pitchbook, block.raw_record AS _raw_block"
     sql = f"""
-        WITH {",".join(per_source)}
-        SELECT {", ".join(select + opt_select)}
+        WITH {",".join(per_source)}, {status_cte}
+        SELECT {", ".join(select + opt_select)} {raw_select}
         FROM deals d
+        LEFT JOIN st ON st.deal_id = d.deal_id
         LEFT JOIN pitchbook ON pitchbook.deal_id = d.deal_id AND pitchbook.rn = 1
         LEFT JOIN block     ON block.deal_id = d.deal_id AND block.rn = 1
         ORDER BY d.close_date DESC NULLS LAST, d.company_name, d.deal_id
     """
     df = con.execute(sql).df()
-    return df, {"default": default, "optional": optional}
+
+    # every other original column of each source, from raw_record (the export's own text)
+    taken = set(df.columns)
+    for s in sources:
+        raw = df.pop(f"_raw_{s}")
+        recs = [json.loads(x) if isinstance(x, str) and x else {} for x in raw]
+        rdf = pd.DataFrame.from_records(recs, index=df.index) if recs else pd.DataFrame(index=df.index)
+        skip = _shown_headers(cfg, s)
+        new = {}
+        for h in rdf.columns:
+            if h in skip:
+                continue
+            label = col(s, f"{h} field" if h in FIELDS or col(s, h) in taken else h)
+            if label in taken or label in new:
+                continue
+            v = rdf[h]
+            new[label] = v.where(v.notna() & (v.astype(str).str.strip() != ""), None)
+            optional.append(label)
+        if new:
+            df = pd.concat([df, pd.DataFrame(new, index=df.index)], axis=1)
+            taken |= set(new)
+
+    order = list(GROUPS)
+    every = default + optional
+    export = sorted(every, key=lambda c: (order.index(group_of(c)), every.index(c)))
+    return df, {"default": default, "optional": optional, "export": export}
 
 
 def group_of(column: str) -> str:
@@ -170,7 +253,8 @@ def filter_master(df: pd.DataFrame, search: str | None = None, coverage: str | N
 
 
 def export_csv(df: pd.DataFrame, columns: list[str]) -> bytes:
-    """CSV of the given columns, group-prefixed headers ("PitchBook: Company")."""
+    """CSV of the given columns, group-prefixed headers ("PitchBook: Company"). The full
+    export passes groups["export"]: every column, Consolidation | PitchBook | The Block."""
     return df[columns].to_csv(index=False).encode("utf-8")
 
 
@@ -180,4 +264,5 @@ def summary(df: pd.DataFrame) -> dict[str, Any]:
     return {"deals": len(df), "both": int((has_pb & has_b).sum()), "pitchbook_only": int((has_pb & ~has_b).sum()),
             "block_only": int((~has_pb & has_b).sum()),
             "category_filled": int(df[col("consolidation", "Category")].notna().sum()),
-            "block_dupes": int((df[col("block", "Block rows merged")].fillna(0) > 1).sum())}
+            "block_dupes": int((df[col("block", "Block rows merged")].fillna(0) > 1).sum()),
+            "status": {s: int((df[col("consolidation", "Status")] == s).sum()) for s in STATUSES}}

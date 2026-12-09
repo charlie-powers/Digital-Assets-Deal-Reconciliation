@@ -73,7 +73,7 @@ Command-line equivalents (close the app first; only one process can write to the
 python scripts/validate_source.py      # check input files against config/column_map.yaml
 python scripts/run_pipeline.py         # ingest + match + cluster (same as the button)
 python scripts/accuracy.py             # score matching against the sample answer key
-python scripts/export_master.py        # master list workbook -> reports/master_list_<date>.xlsx (git-ignored)
+python scripts/export_master.py        # master list -> reports/master_list_<date>.csv + .xlsx (git-ignored)
 python -m pytest                       # unit + end-to-end tests
 python scripts/generate_sample_data.py # regenerate the synthetic sample (deterministic)
 ```
@@ -355,12 +355,18 @@ shown on the review card.
 
   | Field | Rule |
   |---|---|
-  | Amount | your correct amount from the review card (merged amount in `amount_verifications`, confidence `manual`, or a corrected row amount; latest wins) > web-verified high/medium > PitchBook > Block. `deals.amount_source` = manual / verified / pitchbook / block. Low-confidence lookups are never used. |
+  | Amount | your correct amount (merged amount in `amount_verifications`, confidence `manual`, a corrected row amount, or a row override; latest wins) > web-verified high/medium > an AI pre-review correction you accepted > PitchBook > Block. `deals.amount_source` = manual / verified / ai_correction / pitchbook / block; `deals.amount_from` says it in words ("verified: TechCrunch"). Low-confidence lookups are never used. |
   | Company name | the PitchBook name if the deal has a PitchBook row, else the longest name that is not truncated (`...`). (`companies.canonical_name` is separate: the company's most common name.) |
-  | Round | your round override or a corrected row round from the review card (latest wins) > the most specific: a known stage (pre-seed … series G+) > other labels (token sale…) > strategic > unknown/blank; ties follow source priority |
-  | Date | your date override or a corrected row date (latest wins), else PitchBook close date, else the earliest announce date (see *Merged deal values*) |
+  | Round | your round override or a corrected row round from the review card (latest wins) > an accepted AI round correction > the most specific: a known stage (pre-seed … series G+) > other labels (token sale…) > strategic > unknown/blank; ties follow source priority |
+  | Date | your date override or a corrected row date (latest wins) > an accepted AI date correction > PitchBook close date > the earliest Block announce date > the earliest PitchBook announced date (see *Merged deal values*) |
   | Lead / other investors | union of all rows, de-duplicated on the normalized investor name |
   | Categories | every source's own category, unmerged: `deals.source_categories` (e.g. `pitchbook: Fintech \| block: DeFi`) |
+
+  **AI corrections:** a correction saved by accepting the AI pre-review (bulk approval, decision note
+  `accepted AI pre-review …`) or by the auto-decide rules (`auto-decided (R…`) ranks below your own
+  overrides (and, for amounts, below a web-verified amount), whatever its date. `deals.amount_from`,
+  `date_from` and `round_from` record which step gave each value ("manual", "verified: CoinDesk",
+  "AI correction", "PitchBook", "The Block", "PitchBook close date", ...).
 
   Each source row keeps its own values in `deal_sources`; `deals.date_diff_days` and
   `amount_diff_pct` show the disagreement.
@@ -381,17 +387,22 @@ shown on the review card.
   that decision's corrections. Original source values are never changed (`deal_sources`, Master
   list source groups).
 - **Master list tab:** one row per deal with three column groups side by side (tinted green /
-  blue / orange): **Consolidation** (company, amount, round, date, category: the reconciled
-  values), **PitchBook** and **The Block** (each source's original values from `raw_deals`, never
-  edited). A deal in one source only has the other group blank; merged within-source Block
+  blue / orange): **Consolidation** (company, date, round, amount, category, status: the
+  reconciled values), **PitchBook** and **The Block** (company, date, round, amount, category:
+  each source's original values from `raw_deals`, never edited; a label such as Block "Unknown"
+  is shown as written). **Status:** *reviewed* (a row of the deal was in a pair you or the review
+  rules decided), *auto-merged*, *unreviewed possible duplicate* (a pair still in the queue) or
+  *unique*. A deal in one source only has the other group blank; merged within-source Block
   duplicates show the earliest Block row plus **Block rows merged**; pairs still in the review
   queue stay separate rows. Source category = the column map's `master_category` (PitchBook
-  *Primary PitchBook Industry Code*, Block *Subcategory*); `master_extra_categories` (Block
-  Category / Blockchain, PitchBook Verticals / Emerging Spaces / Keywords) are optional columns.
+  *Primary PitchBook Industry Code*, Block *Subcategory*). **More columns** offers every other
+  original column of each source (`raw_deals.raw_record`, so never the excluded CEO fields) plus
+  Consolidation *Amount from* / *Date from* / *Round from*, Sources and Deal ID.
   Consolidation category is filled only when both sources' categories match exactly (ignoring
   case), else blank until the taxonomy maps it. Search, source / category filters, the sidebar
-  filters, and **Download CSV** (all filtered rows, group-prefixed headers such as
-  `PitchBook: Company`). Code: `src/dealrecon/master.py`.
+  filters, and **Download CSV** (all filtered rows and ALL columns, in group order, group-prefixed
+  headers such as `PitchBook: Company`; `scripts/export_master.py` writes the same CSV for every
+  deal plus an Excel workbook to `reports/`). Code: `src/dealrecon/master.py`.
 - **Companies:** one per website domain. A deal with no domain joins the domain company with the
   same normalized name if exactly one exists; otherwise deals are grouped by normalized name.
 - **Stable IDs:**
@@ -665,7 +676,7 @@ One DuckDB file (`data/reconciliation.duckdb`, configurable). DDL with column co
 | `raw_deals` | yes | every ingested row, untouched except type casting; `raw_record` = all original columns (JSON) |
 | `normalized_deals` | yes | common deal schema + matching keys + `included` / `drop_reason` |
 | `match_candidates` | yes | candidate pairs: 6 feature scores, `total_score`, `algo_status`, `status` (auto_merged / needs_review / rejected / confirmed), `reason` |
-| `deals` | yes | `deal_id, company_id, round_type, amount_usd, amount_disclosed, amount_source, amount_diff_pct, amount_conflict, verified_amount_usd, verification_confidence, verification_url, verification_source, close_date, date_source, date_diff_days, lead_investors, investors, source_coverage, primary_sub_industry_id`†, `secondary_tags`† |
+| `deals` | yes | `deal_id, company_id, round_type, amount_usd, amount_disclosed, amount_source, amount_from, amount_diff_pct, amount_conflict, verified_amount_usd, verification_confidence, verification_url, verification_source, close_date, date_source, date_from, round_from, date_diff_days, lead_investors, investors, source_coverage, primary_sub_industry_id`†, `secondary_tags`† |
 | `deal_sources` | yes | links each deal to its source rows, keeping each source's own date, amount, round and category |
 | `companies` | yes | `company_id, canonical_name, website_domain, primary_sub_industry_id`†, `secondary_tags`†, plus deal stats |
 | `amount_verifications` | from CSV | web-verified amounts; reloaded from the committed `data/amount_verifications.csv` on every open |

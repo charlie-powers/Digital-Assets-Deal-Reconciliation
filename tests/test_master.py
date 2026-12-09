@@ -117,4 +117,27 @@ def test_filters_and_export(tiny_cfg):
     assert len(filter_master(df, coverage="The Block only")) == summary(df)["block_only"]
     assert len(filter_master(df, search="FOO LABS")) >= 1
     header = export_csv(df, groups["default"]).decode("utf-8").splitlines()[0]
-    assert header.startswith("Consolidation: Company,Consolidation: Amount ($M)")
+    assert header.startswith("Consolidation: Company,Consolidation: Date,Consolidation: Round,Consolidation: Amount ($M)")
+
+
+def test_status_column_and_every_raw_column_in_export(tiny_cfg):
+    import json
+    from dealrecon.master import STATUSES, group_of
+    run_all(tiny_cfg)
+    df, groups = build(tiny_cfg)
+    st = df[col("consolidation", "Status")]
+    assert st.notna().all() and set(st) <= set(STATUSES)
+    pid, a, b = q1(tiny_cfg, BAZ_PAIR)                       # waits in the queue
+    assert set(df[df[col("block", "Row ID")] == a][col("consolidation", "Status")]) == {"unreviewed possible duplicate"}
+    with connection(tiny_cfg) as con:
+        record_decision(con, tiny_cfg, pid, "confirmed")
+        df, groups = master_list(con, tiny_cfg)
+    assert set(df[df[col("block", "Row ID")] == a][col("consolidation", "Status")]) == {"reviewed"}
+    # every original column of each source is in the export (default field or optional), groups contiguous
+    for s in ("pitchbook", "block"):
+        raw = json.loads(q1(tiny_cfg, f"SELECT raw_record FROM raw_deals WHERE source = '{s}' LIMIT 1")[0])
+        assert len([c for c in groups["optional"] if group_of(c) == s]) >= len(raw) - 5
+    order = [group_of(c) for c in groups["export"]]
+    assert order == sorted(order, key=["consolidation", "pitchbook", "block"].index)
+    for f in ("Amount from", "Date from", "Round from", "Status"):
+        assert col("consolidation", f) in groups["export"]

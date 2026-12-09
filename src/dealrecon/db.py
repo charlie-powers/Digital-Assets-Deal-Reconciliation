@@ -219,9 +219,12 @@ CREATE TABLE IF NOT EXISTS deals (
     is_extension             BOOLEAN,
     amount_usd               DOUBLE,      -- NULL = undisclosed in every source
     amount_disclosed         BOOLEAN,
-    amount_source            VARCHAR,     -- manual | verified | pitchbook | block
+    amount_source            VARCHAR,     -- manual | verified | ai_correction | pitchbook | block
+    amount_from              VARCHAR,     -- the same in words for the Master list ("verified: TechCrunch")
     close_date               DATE,
-    date_source              VARCHAR,     -- pitchbook | block | block_announced | pitchbook_announced
+    date_source              VARCHAR,     -- pitchbook | block | block_announced | pitchbook_announced | manual_<src> | ai_<src>
+    date_from                VARCHAR,     -- in words ("manual", "PitchBook close date", ...)
+    round_from               VARCHAR,     -- in words ("manual", "AI correction", "PitchBook", "The Block")
     date_diff_days           INTEGER,     -- max - min date across the deal's source rows
     amount_diff_pct          DOUBLE,      -- (max - min) / max across source rows
     amount_conflict          BOOLEAN,     -- source amounts differ by more than amount_conflict_pct
@@ -342,6 +345,8 @@ def init_schema(con: duckdb.DuckDBPyConnection, cfg: AppConfig | None = None) ->
     # review_log is persistent, so new columns are added in place (never dropped).
     for col in OVERRIDE_COLUMNS:
         con.execute(f"ALTER TABLE review_log ADD COLUMN IF NOT EXISTS {col} VARCHAR")
+    for col in ("amount_from", "date_from", "round_from"):   # deals is rebuilt; columns added in place
+        con.execute(f"ALTER TABLE deals ADD COLUMN IF NOT EXISTS {col} VARCHAR")
     if cfg is not None:
         import_review_decisions(con, cfg.review_decisions)
         load_amount_verifications(con, cfg.amount_verifications)

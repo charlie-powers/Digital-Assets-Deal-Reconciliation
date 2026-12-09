@@ -1,8 +1,12 @@
-"""Export the master list to Excel: reports/master_list_<date>.xlsx (git-ignored: licensed data).
+"""Export the master list: reports/master_list_<date>.xlsx and .csv (git-ignored: licensed data).
 
-Sheets
-  Master list  one row per deal: Consolidation | PitchBook | The Block groups (as in the app's
-               Master list tab) plus where the amount / date came from and the deal id
+CSV: every column of the Master list (the app's full CSV export): Consolidation | PitchBook |
+The Block, each source with ALL its original columns, plus where each consolidated amount /
+date / round came from ("Amount from" / "Date from" / "Round from") and the deal status.
+
+Sheets (xlsx)
+  Master list  one row per deal: Consolidation | PitchBook | The Block default columns (as in the
+               app's Master list tab) plus where the amount / date / round came from and the deal id
   Summary      deals and $ raised by year, by round and by source coverage
   About        how the list was built, how the review was decided, caveats
 
@@ -26,10 +30,10 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from dealrecon.config import load_config
-from dealrecon.master import GROUPS, col, group_of, master_list
+from dealrecon.master import GROUPS, col, export_csv, group_of, master_list
 
 FILL = {"consolidation": "D9EAD3", "pitchbook": "D6E4FF", "block": "FFE5CC"}
-EXTRA = ["Sources", "Amount from", "Date from", "Deal ID"]
+EXTRA = ["Amount from", "Date from", "Round from", "Sources", "Deal ID"]
 
 
 def open_ro(cfg, tries: int = 600) -> duckdb.DuckDBPyConnection:
@@ -91,6 +95,10 @@ def main() -> None:
     finally:
         con.close()
 
+    csv_out = out.with_suffix(".csv")
+    csv_out.write_bytes(export_csv(df, cols["export"]))
+    print(f"wrote {csv_out}  ({len(df):,} deals, {len(cols['export'])} columns)")
+
     shown = cols["default"] + [col("consolidation", f) for f in EXTRA]
     master = df[shown].copy()
     for c in master.columns:
@@ -123,8 +131,8 @@ def main() -> None:
     for jj, c in enumerate(ordered, 1):
         letter = get_column_letter(jj)
         field = c.split(": ", 1)[1]
-        width = {"Company": 28, "Category": 26, "Round": 16, "Deal ID": 16, "Date from": 16,
-                 "Amount from": 12, "Sources": 16}.get(field, 12)
+        width = {"Company": 28, "Category": 26, "Round": 16, "Deal ID": 16, "Date from": 22,
+                 "Amount from": 22, "Round from": 14, "Sources": 16, "Status": 16}.get(field, 12)
         ws.column_dimensions[letter].width = width
         fmt = "#,##0.00" if field.endswith("($M)") else "yyyy-mm-dd" if field.endswith("Date") else None
         if fmt:
@@ -148,7 +156,9 @@ def main() -> None:
     by_year = agg("Year").sort_values("Year", ascending=False)
     by_year["Year"] = by_year["Year"].astype("Int64")
     r = write_df(s, by_year, r, money=("Raised ($M)",))
-    write_df(s, agg("Round").sort_values("Raised ($M)", ascending=False), r, money=("Raised ($M)",))
+    r = write_df(s, agg("Round").sort_values("Raised ($M)", ascending=False), r, money=("Raised ($M)",))
+    base = base.assign(Status=df[col("consolidation", "Status")])
+    write_df(s, agg("Status").sort_values("Deals", ascending=False), r, money=("Raised ($M)",))
     for letter, w in zip("ABCD", (18, 10, 10, 14)):
         s.column_dimensions[letter].width = w
 
@@ -160,8 +170,15 @@ def main() -> None:
          "Pairs the algorithm was sure about were merged automatically; the rest were reviewed.", False),
         ("Each row is one deal. Consolidation = the reconciled values. PitchBook / The Block = each source's original "
          "values, never edited (a deal in one source only has the other group blank).", False),
-        ("Amount: a reviewer's manual amount > web-verified amount > PitchBook > The Block ('Amount from'). "
-         "Date: a reviewer's date > PitchBook close date > earliest Block announce date ('Date from').", False),
+        ("Amount: a reviewer's manual amount or row correction > web-verified amount (high / medium) > an AI "
+         "pre-review correction the reviewer accepted > PitchBook > The Block ('Amount from'). "
+         "Date: a reviewer's date > an accepted AI date correction > PitchBook close date > earliest Block "
+         "announce date ('Date from'). Round: a reviewer's round > an accepted AI round correction > the more "
+         "specific source round ('Round from'). Company: the PitchBook name if matched, else the longest "
+         "untruncated name.", False),
+        ("Status: reviewed (a reviewer or the review rules decided a possible duplicate), auto-merged (merged by "
+         "the algorithm), unreviewed possible duplicate (still in the review queue), unique (one source row, no "
+         "possible duplicate).", False),
         ("Consolidation category is filled only where both sources' categories match exactly; the taxonomy "
          "(next step) will fill the rest.", False),
         ("", False),
