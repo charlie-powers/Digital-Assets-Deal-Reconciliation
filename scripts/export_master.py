@@ -1,0 +1,199 @@
+"""Export the master list to Excel: reports/master_list_<date>.xlsx (git-ignored: licensed data).
+
+Sheets
+  Master list  one row per deal: Consolidation | PitchBook | The Block groups (as in the app's
+               Master list tab) plus where the amount / date came from and the deal id
+  Summary      deals and $ raised by year, by round and by source coverage
+  About        how the list was built, how the review was decided, caveats
+
+Usage:  python scripts/export_master.py [--out PATH]
+Opens the database read-only (retries while the app holds it), so the app can stay running.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from datetime import date
+from pathlib import Path
+
+import _bootstrap  # noqa: F401
+import duckdb
+import pandas as pd
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+
+from dealrecon.config import load_config
+from dealrecon.master import GROUPS, col, group_of, master_list
+
+FILL = {"consolidation": "D9EAD3", "pitchbook": "D6E4FF", "block": "FFE5CC"}
+EXTRA = ["Sources", "Amount from", "Date from", "Deal ID"]
+
+
+def open_ro(cfg, tries: int = 600) -> duckdb.DuckDBPyConnection:
+    for _ in range(tries):
+        try:
+            return duckdb.connect(str(cfg.database), read_only=True)
+        except duckdb.IOException:
+            time.sleep(0.5)
+    sys.exit("The database stayed locked; try again in a moment.")
+
+
+def review_stats(con) -> pd.DataFrame:
+    """Latest decision per pair, grouped by how it was made."""
+    df = con.execute("""
+        SELECT decision, coalesce(note, '') AS note FROM (
+            SELECT *, row_number() OVER (PARTITION BY source_row_id_a, source_row_id_b
+                                         ORDER BY decided_at DESC, review_id DESC) AS rn
+            FROM review_log WHERE decision IN ('confirmed', 'rejected', 'reset'))
+        WHERE rn = 1 AND decision IN ('confirmed', 'rejected')""").df()
+    how = pd.Series("Reviewed by hand", index=df.index)
+    how[df["note"].str.startswith("accepted AI pre-review")] = "Accepted AI recommendation (bulk)"
+    how[df["note"].str.startswith("Conflicts view")] = "Decided per company (Conflicts tab)"
+    how[df["note"].str.startswith("auto-decided")] = "Decided by rule (no credible source either way)"
+    how[df["note"].str.startswith("tranches of one round") | df["note"].str.contains("manual merge", case=False)] = \
+        "Manual merge of tranches"
+    out = (df.assign(how=how, decision=df["decision"].map({"confirmed": "Match", "rejected": "Not a match"}))
+             .pivot_table(index="how", columns="decision", aggfunc="size", fill_value=0))
+    out["Total"] = out.sum(axis=1)
+    return out.reset_index().rename(columns={"how": "How decided"})
+
+
+def write_df(ws, df: pd.DataFrame, start_row: int = 1, money: tuple[str, ...] = ()) -> int:
+    for j, c in enumerate(df.columns, 1):
+        cell = ws.cell(start_row, j, c)
+        cell.font = Font(bold=True)
+    for i, row in enumerate(df.itertuples(index=False), start_row + 1):
+        for j, v in enumerate(row, 1):
+            cell = ws.cell(i, j, None if pd.isna(v) else v)
+            if df.columns[j - 1] in money:
+                cell.number_format = "#,##0.0"
+    return start_row + len(df) + 2
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--out", type=Path)
+    args = ap.parse_args()
+    cfg = load_config()
+    out = args.out or cfg.root / "reports" / f"master_list_{date.today().isoformat()}.xlsx"
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    con = open_ro(cfg)
+    try:
+        df, cols = master_list(con, cfg)
+        stats = review_stats(con)
+        queue = con.execute("SELECT count(*) FROM match_candidates WHERE status = 'needs_review'").fetchone()[0]
+        n_rows = con.execute("SELECT count(*) FROM deal_sources").fetchone()[0]
+        overrides = con.execute("SELECT count(*) FROM row_overrides").fetchone()[0]
+    finally:
+        con.close()
+
+    shown = cols["default"] + [col("consolidation", f) for f in EXTRA]
+    master = df[shown].copy()
+    for c in master.columns:
+        if c.endswith("Date"):
+            master[c] = pd.to_datetime(master[c]).dt.date
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Master list"
+    # row 1: group bands, row 2: field names
+    j = 1
+    for g, label in GROUPS.items():
+        span = [c for c in shown if group_of(c) == g]
+        ws.cell(1, j, label).font = Font(bold=True)
+        ws.merge_cells(start_row=1, start_column=j, end_row=1, end_column=j + len(span) - 1)
+        for k in range(len(span)):
+            ws.cell(1, j + k).fill = PatternFill("solid", fgColor=FILL[g])
+            ws.cell(2, j + k).fill = PatternFill("solid", fgColor=FILL[g])
+        j += len(span)
+    # group order in `shown` is consolidation defaults, pb, block, then consolidation extras: reorder
+    ordered = sorted(shown, key=lambda c: (list(GROUPS).index(group_of(c)), shown.index(c)))
+    master = master[ordered]
+    for jj, c in enumerate(ordered, 1):
+        cell = ws.cell(2, jj, c.split(": ", 1)[1])
+        cell.font = Font(bold=True)
+        cell.alignment = Alignment(wrap_text=True, vertical="top")
+    for i, row in enumerate(master.itertuples(index=False), 3):
+        for jj, v in enumerate(row, 1):
+            ws.cell(i, jj, None if (v is None or (isinstance(v, float) and v != v) or v is pd.NaT) else v)
+    for jj, c in enumerate(ordered, 1):
+        letter = get_column_letter(jj)
+        field = c.split(": ", 1)[1]
+        width = {"Company": 28, "Category": 26, "Round": 16, "Deal ID": 16, "Date from": 16,
+                 "Amount from": 12, "Sources": 16}.get(field, 12)
+        ws.column_dimensions[letter].width = width
+        fmt = "#,##0.00" if field.endswith("($M)") else "yyyy-mm-dd" if field.endswith("Date") else None
+        if fmt:
+            for r in range(3, len(master) + 3):
+                ws[f"{letter}{r}"].number_format = fmt
+    ws.freeze_panes = "B3"
+    ws.auto_filter.ref = f"A2:{get_column_letter(len(ordered))}{len(master) + 2}"
+
+    # Summary
+    s = wb.create_sheet("Summary")
+    amt, dt = col("consolidation", "Amount ($M)"), col("consolidation", "Date")
+    has_pb, has_b = df[col("pitchbook", "Company")].notna(), df[col("block", "Company")].notna()
+    cov = pd.Series("Both sources", index=df.index).where(has_pb & has_b,
+                                                          pd.Series("PitchBook only", index=df.index).where(has_pb, "The Block only"))
+    base = df.assign(Coverage=cov, Year=pd.to_datetime(df[dt]).dt.year, Round=df[col("consolidation", "Round")])
+    agg = lambda g: base.groupby(g).agg(**{"Deals": (amt, "size"), "Disclosed": (amt, "count"),   # noqa: E731
+                                           "Raised ($M)": (amt, "sum")}).reset_index()
+    s.cell(1, 1, f"Master list as of {date.today().isoformat()}: {len(df):,} deals from {n_rows:,} source rows "
+                 f"({int((has_pb & has_b).sum()):,} in both sources)").font = Font(bold=True, size=12)
+    r = write_df(s, agg("Coverage"), 3, money=("Raised ($M)",))
+    by_year = agg("Year").sort_values("Year", ascending=False)
+    by_year["Year"] = by_year["Year"].astype("Int64")
+    r = write_df(s, by_year, r, money=("Raised ($M)",))
+    write_df(s, agg("Round").sort_values("Raised ($M)", ascending=False), r, money=("Raised ($M)",))
+    for letter, w in zip("ABCD", (18, 10, 10, 14)):
+        s.column_dimensions[letter].width = w
+
+    # About
+    a = wb.create_sheet("About")
+    lines = [
+        ("How this list was built", True),
+        ("The Block and PitchBook exports were matched pair by pair (company, website, round, date, amount, investors). "
+         "Pairs the algorithm was sure about were merged automatically; the rest were reviewed.", False),
+        ("Each row is one deal. Consolidation = the reconciled values. PitchBook / The Block = each source's original "
+         "values, never edited (a deal in one source only has the other group blank).", False),
+        ("Amount: a reviewer's manual amount > web-verified amount > PitchBook > The Block ('Amount from'). "
+         "Date: a reviewer's date > PitchBook close date > earliest Block announce date ('Date from').", False),
+        ("Consolidation category is filled only where both sources' categories match exactly; the taxonomy "
+         "(next step) will fill the rest.", False),
+        ("", False),
+        ("How the review queue was decided", True),
+    ]
+    for i, (text, bold) in enumerate(lines, 1):
+        c = a.cell(i, 1, text)
+        c.font = Font(bold=bold)
+        c.alignment = Alignment(wrap_text=True)
+    r = write_df(a, stats, len(lines) + 1)
+    notes = [
+        ("Caveats", True),
+        ("'Decided by rule' pairs had no credible public source either way. Ambiguous pairs lean Match (one deal) "
+         "so a round is not counted twice; this can merge a few genuinely separate small or undisclosed deals.", False),
+        ("A standard accelerator / incubator check (YC, a16z CSX, Alliance DAO, Techstars...) is a separate deal "
+         "from the round that follows, unless the source says the round's total includes it.", False),
+        (f"Manual row fixes applied: {overrides} (currency conversions, a misattributed company, a non-funding row "
+         "excluded, valuations recorded as amounts). Pairs still in the review queue: "
+         f"{queue}.", False),
+        ("Open questions and data issues from the AI pre-review: docs/prereview_notes.md in the repository.", False),
+    ]
+    for i, (text, bold) in enumerate(notes, r):
+        c = a.cell(i, 1, text)
+        c.font = Font(bold=bold)
+        c.alignment = Alignment(wrap_text=True)
+    a.column_dimensions["A"].width = 110
+    for letter in "BCD":
+        a.column_dimensions[letter].width = 14
+
+    wb.save(out)
+    print(f"wrote {out}  ({len(df):,} deals)")
+
+
+if __name__ == "__main__":
+    main()

@@ -73,6 +73,7 @@ Command-line equivalents (close the app first; only one process can write to the
 python scripts/validate_source.py      # check input files against config/column_map.yaml
 python scripts/run_pipeline.py         # ingest + match + cluster (same as the button)
 python scripts/accuracy.py             # score matching against the sample answer key
+python scripts/export_master.py        # master list workbook -> reports/master_list_<date>.xlsx (git-ignored)
 python -m pytest                       # unit + end-to-end tests
 python scripts/generate_sample_data.py # regenerate the synthetic sample (deterministic)
 ```
@@ -193,7 +194,7 @@ src/dealrecon/
   queue_groups.py  review queue groups: conflicts, duplicate risk, bulk approval
   pipeline.py    run everything
   queries.py     read-only SQL used by the pages
-scripts/         validate_source, run_pipeline, accuracy, generate_sample_data
+scripts/         validate_source, run_pipeline, accuracy, generate_sample_data, export_master
 tests/           pytest: normalization, matching rules, end-to-end pipeline
 data/sample/     synthetic exports + answer_key.csv   (committed)
 data/review_decisions.csv  manual review decisions, ids only (committed)

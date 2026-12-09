@@ -122,7 +122,7 @@ def test_round_override_on_match_persists_and_undo_drops_it(tiny_cfg):
     with connection(tiny_cfg) as con:
         record_decision(con, tiny_cfg, pid, "confirmed", round_typed="Series A")
     run_all(tiny_cfg)                                   # survives a full rerun (CSV round-trip)
-    assert _deal_round(tiny_cfg, a) == "Series A"
+    assert _deal_round(tiny_cfg, a) == "series A"           # typed round normalized like source labels
     df = pd.read_csv(tiny_cfg.review_decisions, dtype=str, keep_default_na=False)
     assert df["round_typed"].tolist() == ["Series A"] and df["round_from_row"].tolist() == [""]
     with connection(tiny_cfg) as con:

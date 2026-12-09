@@ -204,13 +204,20 @@ def round_overrides(con: duckdb.DuckDBPyConnection) -> dict[str, dict[str, Any]]
     return out
 
 
-def _pick_round_override(rows: list[dict], round_ovr: dict[str, dict] | None) -> tuple[Any, Any] | None:
-    """(round_type, is_extension) from the latest reviewer override touching the deal, or None."""
+def _pick_round_override(rows: list[dict], round_ovr: dict[str, dict] | None,
+                         norm: Normalizer | None = None) -> tuple[Any, Any] | None:
+    """(round_type, is_extension) from the latest reviewer override touching the deal, or None.
+    A typed round is normalized like the source labels ("Series E" / "Seed Round" -> "series E" /
+    "seed") when the normalizer recognizes it; otherwise the typed text is kept."""
     found = [round_ovr[r["source_row_id"]] for r in rows if round_ovr and r["source_row_id"] in round_ovr]
     if not found:
         return None
     o = max(found, key=lambda o: pd.Timestamp(o["at"]))
     if o.get("typed"):
+        if norm is not None:
+            info = norm.round_type(o["typed"])
+            if info.normalized and info.normalized != UNKNOWN:
+                return info.normalized, bool(info.is_extension)
         return o["typed"], False
     row = next((r for r in rows if r["source_row_id"] == o.get("from_row")), None)
     if row is None:
@@ -399,7 +406,7 @@ def merge_fields(rows: list[dict], prio: dict[str, int], verifs: dict[str, dict]
     rnd = rnd if _present(rnd) else UNKNOWN
     is_ext = bool(rnd_row.get("is_extension")) if _present(rnd_row.get("is_extension")) else False
     round_source = "rule"
-    if (ovr := _pick_round_override(g, round_ovr)) is not None:
+    if (ovr := _pick_round_override(g, round_ovr, norm)) is not None:
         (rnd, is_ext), round_source = ovr, "manual"
     out = {
         "company_name": _pick_name(g),
