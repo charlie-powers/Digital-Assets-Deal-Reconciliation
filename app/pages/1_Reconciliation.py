@@ -867,8 +867,7 @@ try:
         ms = master_summary(mview)
         st.caption(f"**{ms['deals']:,} deals** · {ms['both']:,} in both sources · {ms['pitchbook_only']:,} "
                    f"PitchBook only · {ms['block_only']:,} The Block only · {ms['block_dupes']:,} with merged "
-                   f"Block rows · {ms['category_filled']:,} with a consolidation category  
-"
+                   f"Block rows · {ms['category_filled']:,} with a consolidation category  \n"
                    + " · ".join(f"{n:,} {s}" for s, n in ms["status"].items()))
         page_size = 500
         pages = max(1, math.ceil(len(mview) / page_size))
