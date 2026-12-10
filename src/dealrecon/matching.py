@@ -97,7 +97,7 @@ def apply_manual_decisions(con: duckdb.DuckDBPyConnection, scored: pd.DataFrame,
 
 
 def insert_candidate_pairs(con: duckdb.DuckDBPyConnection, cfg: AppConfig, pairs: pd.DataFrame,
-                           auto_rule: str) -> int:
+                           auto_rule: str, review_flag: str | None = None) -> int:
     """Add pairs that blocking did not produce to match_candidates as needs_review.
 
     pairs: id_a, id_b, reason. They are scored like any pair (so the review card shows the usual
@@ -114,6 +114,7 @@ def insert_candidate_pairs(con: duckdb.DuckDBPyConnection, cfg: AppConfig, pairs
     scored["auto_rule"] = auto_rule
     for c in ("review_flag", "review_flag_url", "review_flag_note"):
         scored[c] = None
+    scored["review_flag"] = review_flag
     scored = scored.rename(columns={"id_a": "source_row_id_a", "id_b": "source_row_id_b"})
     scored["pair_id"] = [pair_id(a, b) for a, b in zip(scored["source_row_id_a"], scored["source_row_id_b"])]
     scored["scored_at"] = datetime.now()

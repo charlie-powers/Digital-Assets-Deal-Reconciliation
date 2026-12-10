@@ -251,7 +251,9 @@ def identity_key(company_name, website, round_type, deal_date, norm: Normalizer)
     round_key = f"{rnd.normalized}:{rnd.base}" if rnd.is_extension else rnd.normalized  # A-1 vs B-1
     domain = norm.domain(website) or norm.domain_from_name(company_name)
     date = pd.Timestamp(deal_date).date().isoformat() if pd.notna(deal_date) else ""
-    return "|".join([norm.company_name(company_name) or "", domain or "", round_key, date])
+    # strip_parenthetical=False: the ids predate that name option and must never move
+    return "|".join([norm.company_name(company_name, strip_parenthetical=False) or "", domain or "",
+                     round_key, date])
 
 
 def assign_source_row_ids(df: pd.DataFrame, source: str, norm: Normalizer) -> pd.Series:

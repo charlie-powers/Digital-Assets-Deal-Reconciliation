@@ -4,6 +4,9 @@
 # =============================================================================
 
 company_name:
+  # Drop a trailing "(...)" before matching and blocking: PitchBook adds an industry
+  # disambiguator, e.g. "Lombard (Financial Software)" -> "lombard".
+  strip_trailing_parenthetical: true
   # Trailing words removed from names before matching, repeatedly from the end,
   # always keeping at least one word. Matching is on whole words after punctuation
   # is stripped, so "io" / "xyz" / "com" cover "Foo.io", "foo.xyz", "Foo.com".

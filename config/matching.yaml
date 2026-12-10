@@ -39,6 +39,12 @@ hard_rules:
   # Different known round types (seed vs series A) are NEVER the same deal.
   # Extensions compare on their base round (A-1 vs seed = conflict; A-1 vs series A = review).
   max_date_gap_days: 180   # close dates further apart -> different deals
+  # Exception: two different known rounds are NOT rejected when the amounts are identical
+  # (or within max_amount_diff_pct) and the dates within max_date_gap_days -- likely one deal
+  # labelled differently by the sources (e.g. Series A vs Series B, $8M, same day): review.
+  round_conflict_review:
+    max_amount_diff_pct: 5
+    max_date_gap_days: 30
   # Extensions / tranches / a blank round type on either side can never be
   # auto-merged; such pairs go to review (if plausibly the same company) or are rejected.
 
@@ -183,6 +189,15 @@ tranche_check:
   enabled: true
   max_days: 365
   total_margin_pct: 5
+
+# Final duplicate scan over the built deals (final_scan.py, after clustering on every run):
+# two deals of the same company (shared domain or normalized name) with (a) identical
+# amounts <= amount_max_days apart, or (b) the same known round <= round_max_days apart and
+# an amount missing on at least one side -> a review pair flagged "final scan" (pairs a
+# reviewer already called Not a match are listed, not re-queued).
+final_scan:
+  amount_max_days: 180
+  round_max_days: 30
 
 within_source_auto_reject:
   enabled: true

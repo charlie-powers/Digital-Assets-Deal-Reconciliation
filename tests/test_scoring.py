@@ -21,12 +21,27 @@ def test_same_deal_high_confidence_auto_merges(cfg, make_pair):
 
 
 def test_two_different_rounds_same_company_never_merge(cfg, make_pair):
-    # Identical company, dates 30 days apart, identical amounts -- still different deals.
+    # Identical company, dates 30 days apart, different amounts -- different deals.
     st, row = status(cfg, make_pair,
                      {**FOO, "round": "Seed", "date": "2021-03-01", "amount": 5_000_000},
-                     {**FOO, "round": "Series A", "date": "2021-03-31", "amount": 5_000_000})
+                     {**FOO, "round": "Series A", "date": "2021-03-31", "amount": 6_000_000})
     assert st == "rejected"
     assert "different rounds" in row["reason"]
+
+
+def test_different_rounds_same_amount_close_dates_go_to_review(cfg, make_pair):
+    # hard_rules.round_conflict_review: amounts within 5% and <= 30 days -> review, never auto
+    a = {**FOO, "round": "Series A", "date": "2021-03-01", "amount": 8_000_000}
+    for b in ({**FOO, "round": "Series B", "date": "2021-03-01", "amount": 8_000_000},
+              {**FOO, "round": "Series B", "date": "2021-03-31", "amount": 8_300_000}):
+        st, row = status(cfg, make_pair, a, b)
+        assert st == "needs_review" and "possibly one deal" in row["reason"], row["reason"]
+    st, _ = status(cfg, make_pair, a, {**FOO, "round": "Series B", "date": "2021-04-05", "amount": 8_000_000})
+    assert st == "rejected"                                   # 35 days apart
+    st, _ = status(cfg, make_pair, a, {**FOO, "round": "Series B", "date": "2021-03-01", "amount": 9_000_000})
+    assert st == "rejected"                                   # 11% apart
+    st, _ = status(cfg, make_pair, a, {**FOO, "round": "Series B", "date": "2021-03-01", "amount": float("nan")})
+    assert st == "rejected"                                   # amount missing: not "identical"
 
 
 def test_same_round_far_apart_are_different_deals(cfg, make_pair):
@@ -54,8 +69,8 @@ def test_extension_vs_its_base_round_goes_to_review(cfg, make_pair):
 
 def test_extension_vs_unrelated_round_rejected(cfg, make_pair):
     st, _ = status(cfg, make_pair,
-                   {**FOO, "round": "Series A-1", "date": "2021-06-01"},
-                   {**FOO, "round": "Seed", "date": "2021-06-10"})
+                   {**FOO, "round": "Series A-1", "date": "2021-06-01", "amount": 6_000_000},
+                   {**FOO, "round": "Seed", "date": "2021-06-10", "amount": 2_000_000})
     assert st == "rejected"
 
 
@@ -153,9 +168,9 @@ def test_preseed_vs_seed_is_adjacent_cross_source_only(cfg, make_pair):
     b = {**FOO, "round": "Seed Round / Seed Round", "date": "2022-08-23", "amount": 2_000_000}
     st, row = pass_status(cfg, make_pair, "cross_source", a, b)
     assert st == "auto_merged" and row["round_relation"] == "adjacent", row["reason"]
-    assert pass_status(cfg, make_pair, "within_source", a, b)[0] == "rejected"
+    assert pass_status(cfg, make_pair, "within_source", a, {**b, "amount": 3_000_000})[0] == "rejected"
     # seed vs series A is a hard conflict within one source
-    c = {**b, "round": "Series A"}
+    c = {**b, "round": "Series A", "amount": 3_000_000}
     assert pass_status(cfg, make_pair, "within_source", a | {"round": "Seed"}, c)[0] == "rejected"
 
 
@@ -182,10 +197,11 @@ def test_strategic_and_token_sale_vs_any_stage_go_to_review(cfg, make_pair):
             # same company, 100 days apart: still reviewable (not rejected on round alone)
             assert pass_status(cfg, make_pair, "cross_source", a, {**b, "date": "2022-08-09"})[0] == "needs_review"
     # not a stage round: still a conflict
-    a = {**FOO, "round": "Strategic", "date": "2022-05-01"}
-    assert pass_status(cfg, make_pair, "cross_source", a, {**a, "round": "Token Sale"})[0] == "rejected"
+    a = {**FOO, "round": "Strategic", "date": "2022-05-01", "amount": 8_000_000}
+    b = {**a, "amount": 3_000_000}
+    assert pass_status(cfg, make_pair, "cross_source", a, {**b, "round": "Token Sale"})[0] == "rejected"
     # within one source the label difference stays a conflict
-    assert pass_status(cfg, make_pair, "within_source", a, {**a, "round": "Seed"})[0] == "rejected"
+    assert pass_status(cfg, make_pair, "within_source", a, {**b, "round": "Seed"})[0] == "rejected"
 
 
 def test_within_source_over_90_days_rejected_31_to_90_reviewed(cfg, make_pair):

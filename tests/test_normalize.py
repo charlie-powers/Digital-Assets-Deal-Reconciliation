@@ -17,6 +17,9 @@ from dealrecon.normalize import parse_amount, parse_dates
     ("Foo Wallet", "foo wallet"),          # product words are kept
     ("Labs", "labs"),                      # never strip to nothing
     ("Fōo Lābs", "foo"),                   # accents folded
+    ("Lombard (Financial Software)", "lombard"),   # PitchBook industry disambiguator dropped
+    ("Analog (Financial Software)", "analog"),
+    ("(Foo)", "foo"),                      # never strip to nothing
     ("", None),
     (None, None),
 ])
@@ -109,3 +112,10 @@ def test_parse_dates():
     assert out.iloc[0] == pd.Timestamp("2021-03-15")
     assert out.iloc[1] == pd.Timestamp("2021-03-16")   # falls back to flexible parsing
     assert out.iloc[2:].isna().all()
+
+
+def test_row_id_key_keeps_the_parenthetical(norm):
+    """Row ids predate strip_trailing_parenthetical: the id key must not change with it."""
+    from dealrecon.ingest import identity_key
+    key = identity_key("Lombard (Financial Software)", None, "Seed", pd.Timestamp("2024-01-01"), norm)
+    assert key.startswith("lombard financial software|")

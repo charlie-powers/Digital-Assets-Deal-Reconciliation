@@ -28,6 +28,7 @@ BLANK_TOKENS = {"", "-", "--", "n/a", "na", "none", "null", "nan", "undisclosed"
 
 _DOMAIN_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 # A company name that is itself a domain, e.g. "foo.xyz" or "www.foo.io".
+_TRAILING_PAREN = re.compile(r"\s*\([^()]*\)\s*$")
 _NAME_IS_DOMAIN = re.compile(r"^(?:https?://)?(?:www\.)?([a-z0-9-]+)\.([a-z]{2,10})(?:\.[a-z]{2})?/?$")
 
 
@@ -67,6 +68,7 @@ class Normalizer:
         name_cfg = cfg.get("company_name", {})
         self.name_suffixes = {s.lower() for s in name_cfg.get("strip_suffixes", [])}
         self.name_prefixes = {s.lower() for s in name_cfg.get("strip_prefixes", [])}
+        self.strip_parenthetical = bool(name_cfg.get("strip_trailing_parenthetical", False))
 
         dom_cfg = cfg.get("domain", {})
         self.multi_part_suffixes = {s.lower() for s in dom_cfg.get("multi_part_suffixes", [])}
@@ -92,11 +94,15 @@ class Normalizer:
         self.investor_suffixes = {s.lower() for s in inv.get("strip_suffixes", [])}
 
     # ------------------------------------------------------------------ names
-    def company_name(self, name: Any) -> str | None:
-        """Lowercase, fold accents, strip punctuation and configured suffixes/prefixes."""
+    def company_name(self, name: Any, strip_parenthetical: bool | None = None) -> str | None:
+        """Lowercase, fold accents, strip punctuation and configured suffixes/prefixes
+        (and a trailing parenthetical such as PitchBook's "(Financial Software)"; pass
+        strip_parenthetical=False to keep it, as the stable row ids do)."""
         if is_blank(name):
             return None
         s = _ascii_lower(str(name))
+        if self.strip_parenthetical if strip_parenthetical is None else strip_parenthetical:
+            s = _TRAILING_PAREN.sub("", s).strip() or s
         m = _NAME_IS_DOMAIN.match(s)
         if m:  # "foo.xyz" -> "foo"
             s = m.group(1)

@@ -17,6 +17,7 @@ from dealrecon.db import connection
 from dealrecon.decisions_file import export_review_decisions
 from dealrecon.ingest import ingest
 from dealrecon.matching import run_matching
+from dealrecon.final_scan import add_final_scan_candidates
 from dealrecon.tranches import add_tranche_candidates
 
 log = logging.getLogger(__name__)
@@ -35,6 +36,11 @@ def run_all(cfg: AppConfig | None = None,
         build_stats = build_deals_and_companies(con, cfg)
         # Rows that may be an un-merged tranche of a merged total deal -> top of the review queue.
         match_stats.update(add_tranche_candidates(con, cfg))
+        # Final duplicate scan over the built deals -> undecided pairs flagged "final scan".
+        scan = add_final_scan_candidates(con, cfg)
+        not_a_match = scan.pop("not_a_match")
+        match_stats.update(scan)
+        match_stats["final_scan_not_a_match_pairs"] = not_a_match[["id_a", "id_b", "rule"]].to_dict("records")
         # Keep the committed decisions file in sync (e.g. decisions made before it existed).
         n_exported = export_review_decisions(con, cfg.review_decisions)
     progress(1.0, "Done")

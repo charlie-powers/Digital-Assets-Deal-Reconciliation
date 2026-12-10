@@ -7,6 +7,8 @@ Input: one row per pair with each side's fields suffixed _a / _b:
 Decision order (first match wins) -- "same company != same deal":
   1. REJECT  different known round types (seed vs series A; extensions compare on
              their base round, so A-1 vs seed is a conflict but A-1 vs series A is not)
+             -- EXCEPT (hard_rules.round_conflict_review) when the amounts are within 5%
+             and the dates within 30 days for a plausible same company: REVIEW
   2. REJECT  match dates more than hard_rules.max_date_gap_days apart
   3. AUTO    same company AND identical known round (no extension, nothing blank)
              AND gap <= auto_merge.max_date_gap_days AND amount within
@@ -246,6 +248,19 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     rule = np.select([exact, broad, relaxed, auto_np], ["exact_duplicate", "broad", "relaxed", "strict"], default="")
     out["auto_rule"] = [f"{r}-{versions.get(r, 'v1')}" if r and a else None for r, a in zip(rule, auto_np)]
 
+    # Different known rounds but the same amount, close dates -> review, not a hard reject.
+    crr = (mcfg.get("hard_rules") or {}).get("round_conflict_review") or {}
+    conflict_review = np.zeros(len(out), dtype=bool)
+    if crr:
+        diff_v = out["amount_diff_pct"].to_numpy(dtype=float, na_value=np.nan)
+        gap_c = gap.to_numpy(dtype=float, na_value=np.inf)
+        conflict_review = (np.asarray(is_conflict, dtype=bool) & np.asarray(plausible, dtype=bool)
+                           & (diff_v <= float(crr.get("max_amount_diff_pct", 5)))
+                           & (gap_c <= float(crr.get("max_date_gap_days", 30))))
+        is_conflict = np.asarray(is_conflict, dtype=bool) & ~conflict_review
+        review_ok = np.asarray(review_ok, dtype=bool) | conflict_review
+        auto_ok = np.asarray(auto_ok, dtype=bool) & ~conflict_review
+
     status = np.select([is_conflict, too_far, auto_ok, review_ok],
                        ["rejected", "rejected", "auto_merged", "needs_review"], default="rejected")
     out["algo_status"] = status
@@ -259,6 +274,11 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
         else:
             reasons[k] = (f"strategic vs strategic {int(gap_v[k])} days apart (> {strat_days}) "
                           "- would have auto-merged; review")
+    na_, nb_ = out["round_type_normalized_a"].to_numpy(), out["round_type_normalized_b"].to_numpy()
+    for k in np.flatnonzero(conflict_review & (status == "needs_review")):
+        reasons[k] = (f"different rounds ({na_[k]} vs {nb_[k]}) but amounts within "
+                      f"{float(crr.get('max_amount_diff_pct', 5)):g}% and {int(gap_v[k])} days apart "
+                      "- possibly one deal labelled differently; review")
     out["reason"] = reasons
     return out
 

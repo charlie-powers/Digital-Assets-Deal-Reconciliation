@@ -188,6 +188,7 @@ src/dealrecon/
   review.py      record a manual decision, rebuild immediately
   manual_merge.py  merge 2+ deals of a company into one (stored as decisions, undoable)
   tranches.py    possible-tranche check: rows that may be part of a merged total deal -> review
+  final_scan.py  final duplicate scan over the built deals -> review pairs flagged "final scan"
   decisions_file.py  export/import of data/review_decisions.csv (committed)
   verifications_file.py  data/amount_verifications.csv <-> amount_verifications table
   overrides_file.py  data/row_overrides.csv <-> row_overrides table (manual row fixes)
@@ -307,6 +308,10 @@ Companies raise many rounds, so these run before any score:
   - **Strategic / Token Sale vs any stage round** (`round_wildcards`): *wildcard*. Never rejected on
     round alone and never auto-merged, so it goes to review when the other review rules pass.
     Extensions count by their base round. Strategic vs Token Sale is still a conflict.
+  - **Same amount, close dates** (`hard_rules.round_conflict_review`, both passes): two different
+    known rounds with amounts **within 5%** and dates **≤ 30 days** apart (e.g. Series A vs Series B,
+    $8M, same day) are sent to **review** instead of being rejected: likely one deal labelled
+    differently. Never auto-merged.
 - **Exact duplicates within one source → auto-merged.** If the normalized name, website domain,
   round type, date and amount are all identical (both amounts undisclosed counts as identical),
   the pair auto-merges even for unknown or extension rounds, because nothing differs
@@ -543,7 +548,9 @@ Skips aren't exported because they don't change results.
 - **Decisions are tied to source rows:** they re-apply as long as the same exports produce the same
   `source_row_id`s. A PitchBook row keeps its Deal ID across exports. A Block row's id is a hash of
   **stable identity fields only**: normalized company name, website domain, normalized round type
-  and close date. Corrections to the amount, category, investors or description, and cosmetic
+  and close date. (The id keeps the name as it was normalized before
+  `strip_trailing_parenthetical`; matching and blocking drop PitchBook's "(Financial Software)",
+  the id does not, so no id moved when that option was added.) Corrections to the amount, category, investors or description, and cosmetic
   changes ("Foo Labs" vs "Foo Protocol", `https://www.foo.xyz/` vs `foo.xyz`, "Series A" vs
   "Early Stage VC / Series A"), keep the same id. If The Block changes the company's identity,
   domain, round or close date, the row gets a new id and its pairs come back for review.
@@ -571,6 +578,15 @@ them back to review.
 **Tranches are one deal:** tranches or closes of one announced round (e.g. a $400M first close and
 a $350M extension announced as one $750M Series B) are a **Match**, and the merged amount is set to
 the announced total (as a row correction on both rows).
+
+**Final duplicate scan** (`src/dealrecon/final_scan.py`, `matching.yaml → final_scan`): after
+clustering, every pipeline run compares the built deals (the Master list). Two deals of the same
+company (shared website domain or the same normalized name) are queued when (a) their amounts are
+identical and they are ≤ 180 days apart, or (b) they carry the same known round ≤ 30 days apart
+with an amount missing on at least one side. Each deal pair becomes one review pair (each deal's
+primary row) flagged **"final scan"**; a pair the algorithm had rejected or auto-merged goes back to
+review. Pairs you already marked **Not a match** are not re-queued: they are listed (pipeline
+summary, `matching.final_scan_not_a_match_pairs`) for you to re-confirm.
 
 **Possible-tranche check** (`src/dealrecon/tranches.py`, `matching.yaml → tranche_check`): when a
 merged deal carries a round's *total* (e.g. PitchBook's cumulative $130M merged with a $70M
