@@ -7,3 +7,4 @@ pitchbook:205974-82T,amount_usd,547500,https://www.valutafx.com/history/pln-usd-
 pitchbook:180431-38T,amount_usd,,,"Artiox PitchBook 2.5M is the Sep 2021 round's valuation, not the amount raised",2026-12-09T14:20:06
 block:h3c989a560538f4a8,amount_usd,,,"Artiox Block 2.5M (Sep 2021) is the same valuation figure as the PitchBook row, merged into one deal with it",2026-12-09T14:37:35
 pitchbook:123845-59T,exclude,true,,"not a funding round: Sep 2019 corporate equity stake by the parent group, replacing a profit-sharing agreement (PitchBook Deal Class: Corporate)",2026-12-10T11:39:56
+block:h3b6ccdd0fa042418,amount_usd,9100000,https://www.cloudtechgroup.com.au/media/cloudtech-raises-aud-14-million,"Series A AUD 14M (Jun 2025) at ~0.65 USD/AUD, not USD 14M; company release",2026-12-10T12:29:43

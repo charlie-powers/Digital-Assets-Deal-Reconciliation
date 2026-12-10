@@ -533,7 +533,8 @@ def merge_fields(rows: list[dict], prio: dict[str, int], verifs: dict[str, dict]
         (rnd, is_ext) = ovr
         round_source, round_from = ("ai_correction", "AI correction") if ai_only else ("manual", "manual")
         o = max(found, key=lambda o: (_RANK[o.get("origin", "manual")], pd.Timestamp(o["at"])))
-        ext_rows = [r for r in g if r["source_row_id"] == o.get("from_row")]
+        ext_rows = ([r for r in g if r["source_row_id"] == o.get("from_row")]
+                    or [r for r in g if _present(r.get("is_extension")) and r.get("is_extension")])
         all_rows = ext_rows
     else:
         ext_rows, all_rows = [rnd_row], g
