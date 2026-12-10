@@ -203,6 +203,11 @@ final_scan:
   round_max_days: 30
   # (c) a Block-only deal and a PitchBook-only deal of the same company this close -> flag "final review"
   cross_source_max_days: 7
+  # (d) amounts within near_amount_pct of each other, both >= near_amount_min_usd, <= near_amount_max_days
+  #     apart (PitchBook close date vs The Block announcement, or a Jan-1 placeholder)
+  near_amount_pct: 0.02
+  near_amount_min_usd: 1000000
+  near_amount_max_days: 730
 
 within_source_auto_reject:
   enabled: true

@@ -65,6 +65,23 @@ def test_overrides_fix_amount_name_and_exclude(tiny_cfg):
         assert pid not in set(queued_pairs(con)["pair_id"])
 
 
+def test_renamed_row_leaves_its_website_company(tiny_cfg):
+    """A row a reviewer moved to another company by name no longer joins its website's company."""
+    run_all(tiny_cfg)
+    rows = q(tiny_cfg, """
+        SELECT d.company_id, d.deal_id, any_value(s.source_row_id) FROM deals d JOIN deal_sources s USING (deal_id)
+        WHERE d.company_id IN (SELECT company_id FROM companies WHERE website_domain IS NOT NULL AND n_deals >= 2)
+          AND d.n_source_rows = 1
+        GROUP BY ALL ORDER BY 1, 2 LIMIT 1""", one=False)
+    cid, did, rid = rows[0]
+    append_overrides(tiny_cfg.row_overrides, [{"source_row_id": rid, "field": "company_name",
+                                               "value": "Qux Split Protocol"}])
+    run_all(tiny_cfg)
+    new_cid, name = q(tiny_cfg, "SELECT company_id, company_name FROM deals WHERE deal_id = ?", [did])
+    assert new_cid != cid and name == "Qux Split Protocol"
+    assert q(tiny_cfg, "SELECT canonical_name FROM companies WHERE company_id = ?", [new_cid])[0] == "Qux Split Protocol"
+
+
 # --------------------------------------------------------------------------- queue groups
 def _pairs(rows):
     cols = ["pair_id", "source_row_id_a", "source_row_id_b", "round_norm_a", "round_norm_b",

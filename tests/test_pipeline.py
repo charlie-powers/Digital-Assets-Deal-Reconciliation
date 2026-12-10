@@ -182,6 +182,12 @@ def test_pick_close_date_rules():
         assert pick_close_date(rows, prio)[:2] == (pd.Timestamp("2024-06-03"), "block_announced")
     # a PitchBook close date wins
     assert pick_close_date([b1, b2, pb], prio)[:2] == (pd.Timestamp("2024-05-30"), "pitchbook")
+    # a PitchBook Jan-1 placeholder gives way to the Block's specific announcement date
+    pb1 = {**pb, "close_date": pd.Timestamp("2024-01-01")}
+    assert pick_close_date([b1, b2, pb1], prio)[:2] == (pd.Timestamp("2024-06-03"), "block_announced")
+    bj = {**b1, "announce_date": pd.Timestamp("2024-01-01")}
+    assert pick_close_date([bj, pb1], prio)[:2] == (pd.Timestamp("2024-01-01"), "pitchbook")
+    assert pick_close_date([pb1], prio)[:2] == (pd.Timestamp("2024-01-01"), "pitchbook")
     # a reviewer override wins over everything
     assert pick_close_date([b1, b2, pb], prio, {"block:h1": pd.Timestamp("2026-01-01")})[:2] == \
         (pd.Timestamp("2024-06-04"), "manual_block")

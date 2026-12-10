@@ -364,7 +364,14 @@ shown on the review card.
   the same company (domain or normalized name) with the same amount (within 1%) joins that deal; the
   rest stay out. Every row left out is on the master export's **Excluded** sheet with its reason.
 - **Final duplicate scan** (`final_scan.py`) rule (c): a Block-only deal and a PitchBook-only deal of
-  the same company ≤ 7 days apart are queued with flag "final review".
+  the same company ≤ 7 days apart are queued with flag "final review". Rule (d): two deals of the same
+  company whose amounts are within 2% (both ≥ $1M) and ≤ 730 days apart are queued too ("final review"
+  when one is Block-only and the other PitchBook-only, else "final scan"): usually one round dated by
+  PitchBook's close date (or a Jan-1 placeholder) and by The Block's announcement.
+- **Jan-1 placeholder dates:** a merged deal whose PitchBook close date is January 1 takes the earliest
+  specific (non-Jan-1) Block announcement date instead (`pick_close_date`).
+- **Hand-fixed company names:** a row whose company name was fixed by row override no longer joins a
+  company through its website (the source filed it under another company's site).
 - **Master-list labels:** one canonical company name per company (most frequent PitchBook name with its
   "(Industry)" / ticker suffix stripped, else the longest untruncated name; a hand-fixed company name
   wins); round shown as `pre-series A/B`, `growth equity`, `<base> extension` (seed extension, series A
@@ -603,7 +610,8 @@ the announced total (as a row correction on both rows).
 clustering, every pipeline run compares the built deals (the Master list). Two deals of the same
 company (shared website domain or the same normalized name) are queued when (a) their amounts are
 identical and they are ≤ 180 days apart, or (b) they carry the same known round ≤ 30 days apart
-with an amount missing on at least one side. Each deal pair becomes one review pair (each deal's
+with an amount missing on at least one side, or (d) their amounts are within 2% (both ≥ $1M) and
+they are ≤ 730 days apart. Each deal pair becomes one review pair (each deal's
 primary row) flagged **"final scan"**; a pair the algorithm had rejected or auto-merged goes back to
 review. Pairs you already marked **Not a match** are not re-queued: they are listed (pipeline
 summary, `matching.final_scan_not_a_match_pairs`) for you to re-confirm.

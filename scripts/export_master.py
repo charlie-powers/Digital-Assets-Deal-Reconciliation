@@ -310,7 +310,8 @@ def main() -> None:
         (f"Where the two sources name different stages ({n_stage_conflict:,} merged deals), the list uses "
          "PitchBook's label unless a reviewer chose otherwise ('Round from').", False),
         (f"{n_first:,} deals are dated the 1st of a month, {n_jan1:,} of them on January 1: usually the source "
-         "only knew the month or the year.", False),
+         "only knew the month or the year. Where PitchBook's date is January 1 and The Block has a specific "
+         "announcement date, the list uses The Block's date.", False),
         ("Polymarket's two 2026 $1B PitchBook rows (Apr and Sep 2026) are unverified: no credible source "
          "confirms either round.", False),
         (f"Deals that a correction put below the $1M floor, with no notable investor, are left out "

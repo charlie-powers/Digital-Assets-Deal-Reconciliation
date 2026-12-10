@@ -9,7 +9,11 @@ are a likely leftover duplicate when either
       is missing on at least one side, or
   (c) one is Block-only and the other PitchBook-only and their dates are <= cross_source_max_days
       apart, whatever the rounds and amounts (PitchBook amounts are often cumulative). These
-      pairs get review_flag "final review" instead of "final scan".
+      pairs get review_flag "final review" instead of "final scan", or
+  (d) their amounts are within near_amount_pct (2%) of each other, both at least
+      near_amount_min_usd ($1M), and their dates are <= near_amount_max_days (730) apart -- the
+      same round dated by PitchBook's close date (or a Jan-1 placeholder) on one side and The
+      Block's announcement on the other. Cross-source pairs get "final review", others "final scan".
 
 Every such deal pair is represented by one row pair (each deal's primary row, i.e. its
 highest-priority source row) and handled like the tranche check (tranches.py):
@@ -44,13 +48,17 @@ FLAG = "final scan"
 CROSS_FLAG = "final review"
 CROSS_RULE = "cross-source, close dates"
 UNKNOWN = "unknown"
+NEAR_RULE = "same amount within 2%"
 
 
 def _settings(cfg: AppConfig) -> dict[str, Any]:
     s = cfg.matching.get("final_scan") or {}
     return {"amount_max_days": int(s.get("amount_max_days", 180)),
             "round_max_days": int(s.get("round_max_days", 30)),
-            "cross_source_max_days": int(s.get("cross_source_max_days", 7))}
+            "cross_source_max_days": int(s.get("cross_source_max_days", 7)),
+            "near_amount_pct": float(s.get("near_amount_pct", 0.02)),
+            "near_amount_min_usd": float(s.get("near_amount_min_usd", 1_000_000)),
+            "near_amount_max_days": int(s.get("near_amount_max_days", 730))}
 
 
 def find_final_scan_pairs(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> pd.DataFrame:
@@ -107,6 +115,10 @@ def find_final_scan_pairs(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> pd.
             elif (a.round_type == b.round_type and isinstance(a.round_type, str) and a.round_type != UNKNOWN
                   and gap <= st["round_max_days"] and (pd.isna(amt_a) or pd.isna(amt_b))):
                 rule = "same round, amount missing"
+            elif (pd.notna(amt_a) and pd.notna(amt_b) and min(amt_a, amt_b) >= st["near_amount_min_usd"]
+                  and abs(amt_a - amt_b) <= st["near_amount_pct"] * max(amt_a, amt_b)
+                  and gap <= st["near_amount_max_days"]):
+                rule = NEAR_RULE
             if rule is None:
                 continue
             seen.add((x, y))
@@ -117,7 +129,10 @@ def find_final_scan_pairs(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> pd.
     found = pd.DataFrame(out, columns=cols[:-3])
     if found.empty:
         return pd.DataFrame(columns=cols)
-    found["flag"] = [CROSS_FLAG if r == CROSS_RULE else FLAG for r in found["rule"]]
+    cov = dict(zip(deals["deal_id"], deals["source_coverage"]))
+    found["flag"] = [CROSS_FLAG if r == CROSS_RULE
+                     or (r == NEAR_RULE and {cov[a], cov[b]} == {"block", "pitchbook"}) else FLAG
+                     for r, a, b in zip(found["rule"], found["deal_a"], found["deal_b"])]
 
     # latest reviewer decision between ANY rows of the two deals
     dec = con.execute("""

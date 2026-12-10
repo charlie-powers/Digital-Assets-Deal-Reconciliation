@@ -37,7 +37,9 @@ DEALS
     1. a reviewer's date override (Match with "keep A's / B's date") or corrected row date
        (latest wins)                     -> date_source "manual_<source>"
     1b. an accepted AI date correction    -> "ai_<source>"
-    2. a real close date (PitchBook Deal Date) -> "pitchbook"
+    2. a real close date (PitchBook Deal Date) -> "pitchbook" -- unless it is January 1 (a
+       year-only placeholder) and a Block row has a specific (non-Jan-1) announcement date: then
+       the earliest such Block date        -> "block_announced"
     3. otherwise the EARLIEST Block announcement date (e.g. two Block rows of one deal)
                                           -> "block_announced"
     4. otherwise the earliest announcement date of the highest-priority source
@@ -443,9 +445,14 @@ def pick_close_date(rows: list[dict], prio: dict[str, int],
         return date, f"{'manual' if origin == 'manual' else 'ai'}_{source}", rule
     ordered = sorted(rows, key=lambda r: (prio.get(r["source"], len(prio)), r["source_row_id"]))
     close_row = next((r for r in ordered if _present(r["close_date"])), None)
-    if close_row is not None:
-        return close_row["close_date"], close_row["source"], f"{close_row['source']} close date (Deal Date)"
     block = [r["announce_date"] for r in ordered if r["source"] == "block" and _present(r["announce_date"])]
+    if close_row is not None:
+        cd = pd.Timestamp(close_row["close_date"])
+        specific = [d for d in block if not (pd.Timestamp(d).month == 1 and pd.Timestamp(d).day == 1)]
+        if close_row["source"] == "pitchbook" and cd.month == 1 and cd.day == 1 and specific:
+            return (min(specific, key=pd.Timestamp), "block_announced",
+                    "pitchbook date is a Jan-1 placeholder; earliest block announce date")
+        return close_row["close_date"], close_row["source"], f"{close_row['source']} close date (Deal Date)"
     if block:
         return min(block, key=pd.Timestamp), "block_announced", "earliest block announce date"
     top = ordered[0]["source"]
@@ -704,11 +711,18 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
         dates = [pd.Timestamp(r["match_date"]) for r in g if present(r["match_date"])]
         amounts = [float(r["amount_usd"]) for r in gm if present(r["amount_usd"])]
         diff_pct = ((max(amounts) - min(amounts)) / max(amounts) * 100) if amounts and max(amounts) else None
-        domains = Counter(r["website_domain"] for r in g if present(r["website_domain"]))
+        # A row whose company a reviewer fixed by hand (row override) keeps its source website,
+        # which belongs to the company the source filed it under: it does not group companies.
+        renamed = {r["source_row_id"] for r in g if "company_name" in (row_ovr or {}).get(r["source_row_id"], {})}
+        domains = Counter(r["website_domain"] for r in g
+                          if present(r["website_domain"]) and r["source_row_id"] not in renamed)
+        names = {r["company_name_normalized"] for r in g
+                 if present(r["company_name_normalized"]) and r["source_row_id"] not in renamed}
+        names |= {norm.company_name(row_ovr[rid]["company_name"]) for rid in renamed} - {None, ""}
         deal_records.append({
             "deal_id": deal_id,
             "tmp_root": root,
-            "tmp_names": {r["company_name_normalized"] for r in g if present(r["company_name_normalized"])},
+            "tmp_names": names,
             "tmp_domain": (domains.most_common(1) or [(None, 0)])[0][0],
             "tmp_domains": set(domains),
             "company_name": m["company_name"],
@@ -937,6 +951,10 @@ def _build_companies(deals: pd.DataFrame, deal_sources: pd.DataFrame, prio: dict
 
     ds_cid = deal_sources.merge(deals[["deal_id", "company_id"]], on="deal_id")
     canonical = canonical_names(ds_cid)
+    # a company whose every deal has a hand-fixed name (row override) is called by that name
+    if "tmp_name_fixed" in deals:
+        fx = deals.groupby("company_id").agg(all_fixed=("tmp_name_fixed", "all"), name=("company_name", "first"))
+        canonical.update(fx.loc[fx["all_fixed"], "name"].to_dict())
     key_of = dict(zip(deals["company_id"], deals["tmp_company_key"]))
     domains = {c: (k.split(":", 1)[1] if k.startswith("domain:") else None) for c, k in key_of.items()}
     if "source_row_id" in ds_cid:

@@ -319,6 +319,7 @@ pitchbook:321357-16T,3000000,,Reviewer,manual,manual,2026-12-08T16:11:20,
 block:h0f03807f4813927c,78000000,,Reviewer,manual,manual,2026-12-09T15:46:59,combined tranche total: 58M (May 2022) + 20M (Nov 2022) pre-Series B
 block:h212c565e3ea86e9b,9960000,,Reviewer,manual,manual,2026-12-09T15:46:59,combined tranche total: 7.5M seed + 2.5M seed extension (PitchBook total 9.96M)
 block:h0348f13c28fd7027,49000000,,Reviewer,manual,manual,2026-12-09T15:46:59,combined tranche total: Series B incl. extension (PitchBook total 49M)
+block:h72d9a55c001dde7d,20000000,https://blog.fantom.foundation/blocktower-capital-acquires-20m-stake-into-the-fantom-ecosystem/,Company blog,high,amount_conflict,2026-12-10T12:00:00,separate $20M stake announced Mar 2 2021; replaces the earlier $35M verification made while this row was merged with the Feb 2021 deal
 block:h07afc3e7c0152a7b,15000000,https://www.coindesk.com/business/2025/01/28/crypto-accounting-platform-cryptio-raises-usd15m-in-series-a-extension,Reviewer,manual,manual,2026-12-10T12:47:38,Series A extension $15M (Jan 2025); the $25M figure is the Series A total incl. the 2022 $10M
 pitchbook:203407-12T,35000000,,Reviewer,manual,manual,2026-12-10T13:07:50,final fix pass: grant is $35M; the $55M combines the grant with the separate $20M raise (its own deal)
 block:h49efeff5b5601375,8300000,,Reviewer,manual,manual,2026-12-10T13:07:50,final fix pass: this round is $8.3M; PitchBook's $11.8M adds the Oct 2021 $3.5M seed

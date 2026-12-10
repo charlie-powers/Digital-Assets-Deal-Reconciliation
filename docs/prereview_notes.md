@@ -405,3 +405,18 @@ Open (kept as is):
 - GAM3S.GG: Sep 2023 $2M seed and Mar 2024 $2M raise are separate rounds (The National).
 - Polymarket: the two 2026 $1B PitchBook rows (Apr, Sep) remain unverified.
 - Insert Stonks ($0.55M after correction) stays: a notable investor is on the deal (floor exception).
+
+## Two-year duplicate pass (auto-final-v2, 2026-12-10)
+- Final scan rule (d): same company, amounts within 2% (both >= $1M), <= 730 days apart. 214 undecided pairs
+  (100 cross-source "final review", 114 same-source "final scan"), all AI pre-reviewed (several re-runs after the
+  web-search limit; every pair got at least one search).
+- Applied: 124 Match (118 AI Y, 4 rule: cross-source unsure -> Match, plus 2 leftover same-round pairs exposed by
+  the merges), 92 Not a match (67 AI N, 25 rule: same-source unsure -> keep apart).
+- Cross-source matches remove ~$1.04B counted twice (e.g. Ripple $200M Series C, Chia $61M Series D,
+  Chain Reaction $70M, Alliance $50M, Neon Labs $40M, Conflux $35M, Veem $31M, Ondo $20M).
+- Sonic Labs 2021-03-02: amount set to $20M (BlockTower stake, Fantom blog); the old $35M verification dated from
+  when the row was merged with the Feb 2021 deal.
+- Jan-1 PitchBook placeholder dates now give way to The Block's specific announcement date (28 merged deals).
+- Voltz / Volt Protocol: a row with a hand-fixed company name no longer joins a company via its website.
+- Worth a human look: Tokenize Xchange Series A phase 1/2 (kept apart, arguably one round); CUDOS (rule: kept
+  apart); Glow Finance (rule: kept apart; row amount may be misstated); Randamu grant vs pre-seed (rule: merged).

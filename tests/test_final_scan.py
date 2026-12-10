@@ -3,7 +3,7 @@
 import duckdb
 
 from dealrecon.db import connection
-from dealrecon.final_scan import FLAG, add_final_scan_candidates, find_final_scan_pairs
+from dealrecon.final_scan import FLAG, NEAR_RULE, add_final_scan_candidates, find_final_scan_pairs
 from dealrecon.pipeline import run_all
 from dealrecon.review import record_decision
 
@@ -52,6 +52,22 @@ def test_far_apart_or_different_amounts_are_not_scanned(tiny_cfg):
     with connection(tiny_cfg) as con:
         da, db, (ra, rb) = _two_single_deals(con)
         con.execute("UPDATE deals SET close_date = DATE '2023-09-01' WHERE deal_id = ?", [db])   # 234 days
+        found = find_final_scan_pairs(con, tiny_cfg)
+        hit = found[(found.id_a == ra) & (found.id_b == rb)]
+        assert len(hit) == 1 and hit.iloc[0]["rule"] == NEAR_RULE                             # rule (d)
+        con.execute("UPDATE deals SET amount_usd = 7100000 WHERE deal_id = ?", [db])           # 1.4% apart
+        found = find_final_scan_pairs(con, tiny_cfg)
+        assert len(found[(found.id_a == ra) & (found.id_b == rb)]) == 1
+        con.execute("UPDATE deals SET amount_usd = 7300000 WHERE deal_id = ?", [db])           # 4% apart
+        found = find_final_scan_pairs(con, tiny_cfg)
+        assert found[(found.id_a == ra) & (found.id_b == rb)].empty
+        con.execute("UPDATE deals SET amount_usd = 7000000, close_date = DATE '2025-03-01' WHERE deal_id = ?",
+                    [db])                                                                     # 781 days
+        found = find_final_scan_pairs(con, tiny_cfg)
+        assert found[(found.id_a == ra) & (found.id_b == rb)].empty
+        con.execute("UPDATE deals SET amount_usd = 700000 WHERE deal_id = ?", [da])
+        con.execute("UPDATE deals SET amount_usd = 700000, close_date = DATE '2023-09-01' WHERE deal_id = ?",
+                    [db])                                                                 # below $1M
         found = find_final_scan_pairs(con, tiny_cfg)
         assert found[(found.id_a == ra) & (found.id_b == rb)].empty
         con.execute("UPDATE deals SET close_date = DATE '2023-01-20', amount_usd = NULL, round_type = 'seed' "
