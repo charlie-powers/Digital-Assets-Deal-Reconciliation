@@ -2206,3 +2206,7 @@ block:hd7d5d87a9c6e20a4,pitchbook:251517-88T,rejected,2026-12-10T11:27:10.312266
 block:h1299cea92af8326c,block:h9039794cdcc26ab1,confirmed,2026-12-10T11:28:04.158105,,,,,,,,,,,,,
 block:h200996318c8a6293,pitchbook:183544-21T,confirmed,2026-12-10T11:32:28.411728,"final scan: same amount, same date - leftover duplicate after merges; merged on reviewer instruction",,,,,,,,,,,,
 block:hbf09a2f34d000fa5,pitchbook:210195-46T,confirmed,2026-12-10T11:32:28.446007,"final scan: same amount, same date - leftover duplicate after merges; merged on reviewer instruction",,,,,,,,,,,,
+block:ha9727c8c8a518115,block:he4395eab5a4d5e8f,confirmed,2026-12-10T11:45:11.786360,same announcement link on both rows (pre-A round); one round,,,Pre-Series A,,,,,,,,,
+block:h3da017a25e493d7e,block:h757a819869b1ffdb,confirmed,2026-12-10T11:45:11.815694,same round: shared investors; smaller figure looks like an earlier first close,,,,,,,,,,,,
+block:h4dd26bd674deca3f,block:h7387abfb40dbfdfa,rejected,2026-12-10T11:45:11.841445,earlier single-investor strategic is a separate deal; the later row matches the other source's round,,,,,,,,,,,,
+block:haaae77fc30a63650,pitchbook:344281-42T,confirmed,2026-12-10T11:45:11.862901,"same lead and co-investor, same month; other source's larger figure looks cumulative; keep the dated announcement",block:haaae77fc30a63650,,,,,,,,,,,
