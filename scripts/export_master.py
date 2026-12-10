@@ -144,6 +144,7 @@ def main() -> None:
         n_rows = con.execute("SELECT count(*) FROM deal_sources").fetchone()[0]
         overrides = con.execute("SELECT count(*) FROM row_overrides").fetchone()[0]
         excluded_all = excluded_rows(con, cfg)
+        n_undated_out = int(excluded_all["Reason"].str.startswith("no close or announcement date; no deal").sum())
         cutoffs = con.execute("""
             SELECT source, max(coalesce(close_date, announce_date))::DATE AS latest
             FROM normalized_deals WHERE included GROUP BY source""").df().set_index("source")["latest"].to_dict()
@@ -220,8 +221,9 @@ def main() -> None:
     base = full[counted]
     agg = lambda g, b=None: (base if b is None else b).groupby(g).agg(   # noqa: E731
         **{"Deals": (amt, "size"), "Disclosed": (amt, "count"), "Raised ($M)": (amt, "sum")}).reset_index()
-    s.cell(1, 1, f"Master list as of {date.today().isoformat()}: {len(df):,} deals from {n_rows:,} source rows "
-                 f"({int((has_pb & has_b).sum()):,} in both sources)").font = Font(bold=True, size=12)
+    both = int((base["Coverage"] == "Both sources").sum())    # same count as the Coverage table
+    s.cell(1, 1, f"Master list as of {date.today().isoformat()}: {len(df):,} deals from {n_rows:,} source rows; "
+                 f"{len(base):,} counted below ({both:,} in both sources)").font = Font(bold=True, size=12)
     s.cell(2, 1, f"Totals below exclude the {int((~counted).sum()):,} commitments (pledged capital, not a "
                  f"raise; ${full.loc[~counted, amt].sum():,.1f}M) -- see the Deal type table.")
     r = write_df(s, agg("Coverage"), 3, money=("Raised ($M)",))
@@ -249,8 +251,8 @@ def main() -> None:
          "specific source round ('Round from'). Company: the PitchBook name if matched, else the longest "
          "untruncated name.", False),
         ("Status: reviewed (a reviewer or the review rules decided a possible duplicate), auto-merged (merged by "
-         "the algorithm), unreviewed possible duplicate (still in the review queue), unique (one source row, no "
-         "possible duplicate).", False),
+         "the algorithm), unreviewed possible duplicate (still in the review queue), unique (no merge: any possible "
+         "duplicates were rejected).", False),
         ("Consolidation category is filled only where both sources' categories match exactly; the taxonomy "
          "(next step) will fill the rest.", False),
         ("Company: one canonical name per company on every deal -- the most frequent PitchBook name with "
@@ -274,6 +276,13 @@ def main() -> None:
          + "; ".join(f"{SOURCE_NAMES.get(k, k)} {str(v)[:10]}" for k, v in sorted(cutoffs.items())) + ".", False),
         (f"Every row left out (at ingest or by a manual fix) is on the Excluded sheet with its reason: "
          f"{len(excluded_all):,} rows.", False),
+        ("", False),
+        ("Open questions for Joe", True),
+        ("Pre-2016 deals, token sales and grants are kept for now; filter them out with the Date and "
+         "Consolidation Deal type columns if they are out of scope.", False),
+        (f"{n_undated_out:,} undated PitchBook deals (no close or announcement date, no matching deal of the same "
+         "company and amount) are on the Excluded sheet.", False),
+        (f"The Block's export ends {str(cutoffs.get('block', ''))[:10]}, so later deals are PitchBook-only.", False),
         ("", False),
         ("How the review queue was decided", True),
     ]

@@ -75,7 +75,7 @@ from dealrecon.decisions_file import CORRECTION_COLUMNS
 from dealrecon.verifications_file import MANUAL, TRUSTED, latest_verifications
 from dealrecon.db import replace_table
 from dealrecon.overrides_file import overrides_from_db
-from dealrecon.normalize import Normalizer
+from dealrecon.normalize import Normalizer, strip_trailing_paren
 
 log = logging.getLogger(__name__)
 
@@ -225,7 +225,10 @@ def cluster_rows(rows: pd.DataFrame, pairs: pd.DataFrame,
     applied = 0
     for r in links.itertuples(index=False):
         if r.source_row_id_a in valid and r.source_row_id_b in valid:
-            applied += uf.union(r.source_row_id_a, r.source_row_id_b, round_guard=(r.status == "auto_merged"))
+            # an undated row's round label says little (no date to tell rounds apart): the undated
+            # rule's same-company + same-amount link is not blocked by the round guard
+            guard = r.status == "auto_merged" and getattr(r, "auto_rule", None) != "undated_match"
+            applied += uf.union(r.source_row_id_a, r.source_row_id_b, round_guard=guard)
     mapping = {i: uf.find(i) for i in valid}
     return mapping, {"links_applied": int(applied), "skipped_cannot_link": uf.skipped_cannot_link,
                      "skipped_round_guard": uf.skipped_round_guard}
@@ -648,7 +651,7 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
     if excluded:   # not a funding round: out of the deals and the master list
         rows = rows[~rows["source_row_id"].isin(excluded)].reset_index(drop=True)
     pairs = con.execute("""
-        SELECT pair_id, source_row_id_a, source_row_id_b, status, decided_by, total_score
+        SELECT pair_id, source_row_id_a, source_row_id_b, status, decided_by, total_score, auto_rule
         FROM match_candidates
     """).df()
     norm = Normalizer(cfg.normalization)
@@ -707,6 +710,7 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
             "tmp_root": root,
             "tmp_names": {r["company_name_normalized"] for r in g if present(r["company_name_normalized"])},
             "tmp_domain": (domains.most_common(1) or [(None, 0)])[0][0],
+            "tmp_domains": set(domains),
             "company_name": m["company_name"],
             "round_type": m["round_type"],
             "is_extension": m["is_extension"],
@@ -748,9 +752,11 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
 
     deals = pd.DataFrame(deal_records)
     deal_sources = pd.DataFrame(source_records)
-    companies, deals = _build_companies(deals, deal_sources, prio)
+    companies, deals = _build_companies(deals, deal_sources, prio,
+                                        (cfg.normalization.get("domain_aliases") or {}))
 
-    replace_table(con, "deals", deals.drop(columns=["tmp_root", "tmp_names", "tmp_domain", "tmp_name_fixed"], errors="ignore"))
+    replace_table(con, "deals", deals.drop(columns=["tmp_root", "tmp_names", "tmp_domain", "tmp_domains", "tmp_name_fixed"],
+                                           errors="ignore"))
     replace_table(con, "deal_sources", deal_sources)
     replace_table(con, "companies", companies)
 
@@ -768,7 +774,7 @@ def canonical_names(ds: pd.DataFrame) -> dict[str, str]:
     untruncated name (as for a single deal). ds: deal_sources rows with company_id."""
     out: dict[str, str] = {}
     for cid, g in ds.groupby("company_id", sort=False):
-        pb = [(_SUFFIX.sub("", str(x)).strip() or str(x)) for x in g.loc[g["source"] == "pitchbook", "company_name"]
+        pb = [strip_trailing_paren(str(x)) for x in g.loc[g["source"] == "pitchbook", "company_name"]
               if _present(x)]
         if pb:
             counts = Counter(pb)
@@ -781,29 +787,67 @@ def canonical_names(ds: pd.DataFrame) -> dict[str, str]:
     return out
 
 
-def _build_companies(deals: pd.DataFrame, deal_sources: pd.DataFrame,
-                     prio: dict[str, int]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Assign company_id to deals and build the companies table."""
+def _build_companies(deals: pd.DataFrame, deal_sources: pd.DataFrame, prio: dict[str, int],
+                     domain_aliases: dict[str, str] | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Assign company_id to deals and build the companies table.
+
+    One company = deals linked by ANY shared website domain of their source rows
+    (normalization.yaml domain_aliases maps a company's old domain to its new one); a deal with
+    no domain joins the company of its normalized name when that name points to exactly one
+    domain, else it is keyed by its name."""
     if deals.empty:
         return pd.DataFrame(), deals.assign(company_id=None)
+    alias = {str(k).lower(): str(v).lower() for k, v in (domain_aliases or {}).items()}
+    recs = list(deals.itertuples(index=False))
+    doms = [{alias.get(x, x) for x in (getattr(d, "tmp_domains", None) or ({d.tmp_domain} if d.tmp_domain else set()))}
+            for d in recs]
+    parent = list(range(len(recs)))
 
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    first: dict[str, int] = {}
+    for i, ds in enumerate(doms):
+        for x in ds:
+            if x in first:
+                parent[find(i)] = find(first[x])
+            else:
+                first[x] = i
     # normalized name -> set of domains seen on deals with that name
     name_to_domains: dict[str, set[str]] = defaultdict(set)
-    for d in deals.itertuples(index=False):
-        if d.tmp_domain:
-            for n in d.tmp_names:
-                name_to_domains[n].add(d.tmp_domain)
-
-    keys = []
-    for d in deals.itertuples(index=False):
-        if d.tmp_domain:
-            keys.append(f"domain:{d.tmp_domain}")
+    for d, ds in zip(recs, doms):
+        for n in d.tmp_names:
+            name_to_domains[n] |= ds
+    name_first: dict[str, int] = {}
+    for i, (d, ds) in enumerate(zip(recs, doms)):
+        if ds:
             continue
         candidates = set().union(*(name_to_domains.get(n, set()) for n in d.tmp_names)) if d.tmp_names else set()
         if len(candidates) == 1:
-            keys.append(f"domain:{next(iter(candidates))}")
+            parent[find(i)] = find(first[next(iter(candidates))])
+        elif d.tmp_names:
+            k = min(d.tmp_names)
+            if k in name_first:
+                parent[find(i)] = find(name_first[k])
+            else:
+                name_first[k] = i
+    # company key: the component's most common primary domain, else its name
+    comp: dict[int, list[int]] = defaultdict(list)
+    for i in range(len(recs)):
+        comp[find(i)].append(i)
+    keys = [""] * len(recs)
+    for members in comp.values():
+        c = Counter(alias.get(recs[i].tmp_domain, recs[i].tmp_domain) for i in members if recs[i].tmp_domain)
+        if c:
+            key = "domain:" + max(sorted(c), key=lambda x: c[x])
         else:
-            keys.append(f"name:{min(d.tmp_names) if d.tmp_names else d.deal_id}")
+            names = set().union(*(recs[i].tmp_names for i in members))
+            key = f"name:{min(names)}" if names else f"name:{recs[members[0]].deal_id}"
+        for i in members:
+            keys[i] = key
     deals = deals.copy()
     deals["tmp_company_key"] = keys
     deals["company_id"] = [_hash_id("C", k) for k in keys]

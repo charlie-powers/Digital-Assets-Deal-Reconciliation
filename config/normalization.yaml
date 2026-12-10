@@ -176,3 +176,8 @@ investors:
   # punctuation and of these trailing words before computing overlap.
   split_pattern: '[,;|]'
   strip_suffixes: [capital, ventures, venture, partners, management, fund, funds, holdings, group, llc, lp, inc, ltd, labs, investments, digital, crypto]
+
+# A company's old website -> its current one, so both domains count as one company
+# (clustering._build_companies links deals sharing any domain).
+domain_aliases:
+  defialliance.co: alliance.xyz      # Alliance DAO (formerly DeFi Alliance)

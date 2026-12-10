@@ -141,3 +141,11 @@ def test_status_column_and_every_raw_column_in_export(tiny_cfg):
     assert order == sorted(order, key=["consolidation", "pitchbook", "block"].index)
     for f in ("Amount from", "Date from", "Round from", "Status"):
         assert col("consolidation", f) in groups["export"]
+
+
+def test_pitchbook_round_labels_shown_once(tiny_cfg):
+    run_all(tiny_cfg)
+    df, _ = build(tiny_cfg)
+    for v in df[col("pitchbook", "Round")].dropna():
+        parts = [p.strip() for p in v.split(" / ")]
+        assert len(parts) == len(set(parts)), v

@@ -377,3 +377,19 @@ Follow-ups since these notes were written:
 - Aevo N medium (Pantera date weakly sourced); Carv Animoca vs Intella X N (node-sale group?); PinGo unsure.
 - DLC.Link N medium (CGV may be same seed round); Peaq unsure (Mastercard Start Path row - is it a deal?).
 - DeFiner Signum vs Alphabit N medium; DefiLlama groups Signum+Alphabit+SNZ into one ~$1.5M seed -> possible Y (DeFiner flagged repeatedly).
+
+## Priority 2 checks (2026-12-10)
+Applied (credible sources):
+- Polymarket: PitchBook Series A $29M (2022) and Block Series A $25M (disclosed May 2024) merged as one $25M Series A (company release, Business Wire 2024-05-13; PitchBook's $29M adds the 2020 $4M seed).
+- Polymarket: Block's 2024 $55M round (Blockchain Capital) split from the 2025 $150M round (CEO disclosure, Oct 2025).
+- Cryptio: Jun 2022 $10M Series A split from the 2025 deal (Tech.eu, Alven); 2025 extension set to $15M (CoinDesk 2025-01-28); PitchBook's EUR 23.97M is the $25M Series A total.
+- Chaince Digital Holdings: 2011 $200M and 2014 $50M rounds excluded: raised by the non-crypto predecessor (group-buying e-commerce) before the 2019 digital-asset pivot (SEC 20-F).
+- AIKON: $600M "Series 1" (2020) excluded as a data error (no source; press shows $2M 2018 and $10M 2022).
+- Infinity Ground: seed amount set to $2M (ChainCatcher, Feb 2025); PitchBook's $17M adds a separate $15M Jul 2025 strategic round led by Awaken Foundation, which is not in either export.
+- Gameplay Galaxy: PitchBook's Jun 2024 $13M row is the Aug 2024 $11.17M seed extension ($59M pre-money matches; total funding reported as $24M = $12.8M + ~$11M); it stays on that deal.
+Open (kept as is):
+- Polymarket: PitchBook Series B $90.95M (2025-02-25) is probably a partial close of the 2025 $150M round (investors match; Form D only via an aggregator) - possible duplicate of the Aug 2025 deal.
+- Polymarket: PitchBook Series E $1B led by ICE (2026-04-01) is not supported as new ICE money (ICE's $2B pledge was paid as ~$1B Oct 2025 + $600M Mar 2026); may duplicate the ICE deal or the later round. The 1789 Capital $1B (Sep 2026) is a separate round.
+- Genesis Digital Assets: the two $250.57M Alameda rows are real separate tranches (FTX Recovery Trust complaint); an Aug 2021 ~$100M tranche is missing from both exports.
+- ChainDD: three separate 2018 rounds (angel, pre-A, Series A) are confirmed, but only a combined >$12M was disclosed; PitchBook's $4M per round is unsourced.
+- AIKON: the 2019 $3M seed has no source (may duplicate the 2018 seed).

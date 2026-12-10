@@ -48,3 +48,59 @@ def test_out_of_scope_company(cfg, norm):
     nd = pd.DataFrame({"company_name_normalized": [norm.company_name("Ant Group"), "foo", "bar"],
                        "website_domain": [None, "antgroup.com", "bar.io"]})
     assert _out_of_scope_company(nd, cfg2, norm).tolist() == [True, True, False]
+
+
+def test_strip_trailing_paren_nested_and_unclosed(norm):
+    from dealrecon.normalize import strip_trailing_paren
+    assert strip_trailing_paren("Starpower (Electronics (B2C))") == "Starpower"
+    assert strip_trailing_paren("Acre (Financial Software))") == "Acre"
+    assert strip_trailing_paren("Every (Media and Information Services") == "Every"
+    assert strip_trailing_paren("Foo (Bar) Labs") == "Foo (Bar) Labs"      # not trailing: kept
+    assert strip_trailing_paren("(Foo)") == "(Foo)"                        # never strip to nothing
+    assert norm.company_name("Starpower (Electronics (B2C))") == norm.company_name("Starpower")
+
+
+def test_companies_join_on_any_shared_domain_and_aliases():
+    from dealrecon.clustering import _build_companies
+    deals = pd.DataFrame([
+        # D1 has two domains; D2 shares the second one -> one company
+        {"deal_id": "D1", "company_name": "Algorand", "tmp_domain": "algorand.com",
+         "tmp_domains": {"algorand.com", "algorand.foundation"}, "tmp_names": {"algorand"}},
+        {"deal_id": "D2", "company_name": "Algorand Technologies", "tmp_domain": "algorand.foundation",
+         "tmp_domains": {"algorand.foundation"}, "tmp_names": {"algorand technologies"}},
+        # old domain aliased to the new one
+        {"deal_id": "D3", "company_name": "DeFi Alliance", "tmp_domain": "defialliance.co",
+         "tmp_domains": {"defialliance.co"}, "tmp_names": {"defi alliance"}},
+        {"deal_id": "D4", "company_name": "Alliance", "tmp_domain": "alliance.xyz",
+         "tmp_domains": {"alliance.xyz"}, "tmp_names": {"alliance"}},
+        # same name, different domains -> separate companies
+        {"deal_id": "D5", "company_name": "Acre", "tmp_domain": "acre.fi",
+         "tmp_domains": {"acre.fi"}, "tmp_names": {"acre"}},
+        {"deal_id": "D6", "company_name": "Acre", "tmp_domain": "acresoftware.com",
+         "tmp_domains": {"acresoftware.com"}, "tmp_names": {"acre"}},
+    ]).assign(close_date=pd.Timestamp("2024-01-01"), amount_usd=1.0)
+    ds = deals[["deal_id", "company_name"]].assign(source="block")
+    _, out = _build_companies(deals, ds, {}, {"defialliance.co": "alliance.xyz"})
+    cid = dict(zip(out["deal_id"], out["company_id"]))
+    assert cid["D1"] == cid["D2"]
+    assert cid["D3"] == cid["D4"]
+    assert cid["D5"] != cid["D6"]
+    assert out.loc[out["deal_id"] == "D1", "company_name"].item() == out.loc[out["deal_id"] == "D2", "company_name"].item()
+
+
+def test_round_guard_skips_undated_attach_pairs():
+    from dealrecon.clustering import cluster_rows
+    rows = pd.DataFrame([
+        {"source_row_id": "a", "is_extension": False, "round_type_normalized": "seed"},
+        {"source_row_id": "b", "is_extension": False, "round_type_normalized": "series A"},
+        {"source_row_id": "c", "is_extension": False, "round_type_normalized": "pre-seed"},
+    ])
+    pairs = pd.DataFrame([
+        {"pair_id": "P1", "source_row_id_a": "a", "source_row_id_b": "b", "status": "auto_merged",
+         "decided_by": "algorithm", "total_score": 1.0, "auto_rule": "same_amount"},
+        {"pair_id": "P2", "source_row_id_a": "a", "source_row_id_b": "c", "status": "auto_merged",
+         "decided_by": "algorithm", "total_score": 1.0, "auto_rule": "undated_match"},
+    ])
+    m, stats = cluster_rows(rows, pairs)
+    assert m["a"] != m["b"] and stats["skipped_round_guard"] == 1   # different rounds: kept apart
+    assert m["a"] == m["c"]                                          # undated attach: joined

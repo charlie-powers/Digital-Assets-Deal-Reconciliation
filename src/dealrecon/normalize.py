@@ -29,6 +29,28 @@ BLANK_TOKENS = {"", "-", "--", "n/a", "na", "none", "null", "nan", "undisclosed"
 _DOMAIN_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 # A company name that is itself a domain, e.g. "foo.xyz" or "www.foo.io".
 _TRAILING_PAREN = re.compile(r"\s*\([^()]*\)\s*$")
+
+
+def strip_trailing_paren(text: str) -> str:
+    """Drop a trailing parenthetical, nested or unclosed too: "Starpower (Electronics (B2C))",
+    "Acre (Financial Software))", "Every (Media and Information Services" -> the name before it.
+    Cuts at the last "(" that opens at depth 0; returns the text unchanged if there is none or the
+    cut would leave nothing."""
+    t = str(text).rstrip()
+    if "(" not in t or not (t.endswith(")") or t.count("(") > t.count(")")):
+        return str(text)
+    depth, cut = 0, None
+    for i, ch in enumerate(t):
+        if ch == "(":
+            if depth == 0:
+                cut = i
+            depth += 1
+        elif ch == ")":
+            depth = max(depth - 1, 0)
+    head = t[:cut].strip() if cut is not None else t
+    return head or str(text)
+
+
 _NAME_IS_DOMAIN = re.compile(r"^(?:https?://)?(?:www\.)?([a-z0-9-]+)\.([a-z]{2,10})(?:\.[a-z]{2})?/?$")
 
 
@@ -102,7 +124,7 @@ class Normalizer:
             return None
         s = _ascii_lower(str(name))
         if self.strip_parenthetical if strip_parenthetical is None else strip_parenthetical:
-            s = _TRAILING_PAREN.sub("", s).strip() or s
+            s = strip_trailing_paren(s)
         m = _NAME_IS_DOMAIN.match(s)
         if m:  # "foo.xyz" -> "foo"
             s = m.group(1)

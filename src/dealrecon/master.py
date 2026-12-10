@@ -20,7 +20,7 @@ Status (Consolidation):
     reviewed                       a row of the deal is in a pair a reviewer (or the review
                                    rules) decided -- Match or Not a match
     auto-merged                    several source rows merged by the algorithm, no review
-    unique                         one source row, no possible duplicate
+    unique                         no merge (any possible duplicates were rejected)
 
 * A deal found in only one source has the other source's group blank.
 * Several rows of one source merged into the deal (within-source duplicates): that
@@ -186,6 +186,11 @@ def master_list(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> tuple[pd.Data
         ORDER BY d.close_date DESC NULLS LAST, d.company_name, d.deal_id
     """
     df = con.execute(sql).df()
+    # PitchBook's round is built from several export columns ("Series A / Series A / Early Stage VC"):
+    # show each label once ("Series A / Early Stage VC")
+    pbr = col("pitchbook", "Round")
+    df[pbr] = [" / ".join(dict.fromkeys(x.strip() for x in v.split(" / "))) if isinstance(v, str) else v
+               for v in df[pbr]]
 
     # every other original column of each source, from raw_record (the export's own text)
     taken = set(df.columns)

@@ -10,7 +10,8 @@ with the built deals:
     undated_match.max_amount_diff_pct (default 1%)
 
 Exactly one such deal -> the row is included again and linked to that deal's primary row by an
-auto_merged pair (auto_rule "undated_match"); its matching date (match_date) becomes the
+auto_merged pair (auto_rule "undated_match"; the clustering round guard does not apply to it, since
+the row's round label is unreliable without a date); its matching date (match_date) becomes the
 deal's date and the deal keeps its own date. No deal, or several
 -> the row stays excluded (listed on the master export's Excluded sheet).
 
