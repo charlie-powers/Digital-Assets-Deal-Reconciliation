@@ -752,8 +752,32 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
 
     deals = pd.DataFrame(deal_records)
     deal_sources = pd.DataFrame(source_records)
+    # $1M floor after corrections: a deal that a correction (manual / verified / AI) puts below the
+    # ingest floor (its source rows were at or above it, or undisclosed) leaves the master list unless
+    # a notable investor is on one of its rows (same exception as at ingest). Its rows are listed in
+    # floor_excluded (master export: Excluded sheet).
+    floor_out = pd.DataFrame(columns=["source_row_id", "deal_id", "amount_usd", "amount_from"])
+    if len(deals):
+        notable = set(rows.loc[rows["notable_investors"].notna(), "source_row_id"]) if "notable_investors" in rows else set()
+        has_notable = deal_sources.assign(n=deal_sources["source_row_id"].isin(notable)).groupby("deal_id")["n"].any()
+        below = (deals["amount_usd"].notna() & (deals["amount_usd"] < cfg.min_amount_usd)
+                 & deals["amount_source"].isin(["manual", "verified", AI_CORRECTION])
+                 & ~deals["deal_id"].map(has_notable).fillna(False).astype(bool))
+        if below.any():
+            out_ids = set(deals.loc[below, "deal_id"])
+            floor_out = deal_sources.loc[deal_sources["deal_id"].isin(out_ids), ["source_row_id", "deal_id"]].merge(
+                deals.loc[below, ["deal_id", "amount_usd", "amount_from"]], on="deal_id")
+            deals = deals[~below].reset_index(drop=True)
+            deal_sources = deal_sources[~deal_sources["deal_id"].isin(out_ids)].reset_index(drop=True)
+    replace_table(con, "floor_excluded", floor_out.astype({"source_row_id": str, "deal_id": str, "amount_from": str}))
+    hints = con.execute("""
+        SELECT source_row_id,
+               coalesce(nullif(trim(json_extract_string(raw_record, '$."Company City"')), ''),
+                        nullif(trim(split_part(json_extract_string(raw_record, '$.Headquarters'), ',', 1)), '')) AS city
+        FROM raw_deals""").df()
     companies, deals = _build_companies(deals, deal_sources, prio,
-                                        (cfg.normalization.get("domain_aliases") or {}))
+                                        (cfg.normalization.get("domain_aliases") or {}),
+                                        dict(zip(hints["source_row_id"], hints["city"])))
 
     replace_table(con, "deals", deals.drop(columns=["tmp_root", "tmp_names", "tmp_domain", "tmp_domains", "tmp_name_fixed"],
                                            errors="ignore"))
@@ -787,8 +811,67 @@ def canonical_names(ds: pd.DataFrame) -> dict[str, str]:
     return out
 
 
+def disambiguate_names(canonical: dict[str, str], ds: pd.DataFrame, cities: dict[str, Any],
+                       domains: dict[str, str | None]) -> dict[str, str]:
+    """Different companies with the same canonical name get a short disambiguator:
+    "Beam (Tel Aviv)". Per company the first label that is present and unique within the
+    name group: its HQ city (PitchBook Company City, else The Block Headquarters), PitchBook's
+    own trailing parenthetical ("RISE (Sydney)"), its website domain, else its company id; one
+    company left without a label keeps the bare name.
+    ds: deal_sources rows with company_id; cities: source_row_id -> city."""
+    groups: dict[str, list[str]] = defaultdict(list)
+    for cid, name in canonical.items():
+        if _present(name):
+            groups[str(name).casefold()].append(cid)
+    rows = {cid: g for cid, g in ds.groupby("company_id", sort=False)}
+
+    def most_common(values: list[Any]) -> str | None:
+        vals = [str(v).strip() for v in values if _present(v) and str(v).strip()]
+        if not vals:
+            return None
+        c = Counter(vals)
+        return max(c, key=lambda v: (c[v], -vals.index(v)))
+
+    def city(cid: str) -> str | None:
+        g = rows.get(cid)
+        return None if g is None else most_common([cities.get(r) for r in g["source_row_id"]])
+
+    def paren(cid: str) -> str | None:
+        g = rows.get(cid)
+        if g is None:
+            return None
+        tails = []
+        for n in g.loc[g["source"] == "pitchbook", "company_name"]:
+            if _present(n):
+                head = strip_trailing_paren(str(n))
+                tail = str(n)[len(head):].strip().strip("()").strip()
+                if tail and head != str(n):
+                    tails.append(tail)
+        return most_common(tails)
+
+    out = dict(canonical)
+    for cids in groups.values():
+        if len(cids) < 2:
+            continue
+        labels: dict[str, str] = {}
+        for level in (city, paren, lambda c: domains.get(c), lambda c: c):
+            todo = [c for c in cids if c not in labels]
+            if not todo or (len(todo) == 1 and level not in (city, paren)):
+                break       # one company left without a label keeps the bare name
+            cand = {c: level(c) for c in todo}
+            taken = {v.casefold() for v in labels.values()}
+            counts = Counter(str(v).casefold() for v in cand.values() if v)
+            for c, v in cand.items():
+                if v and counts[str(v).casefold()] == 1 and str(v).casefold() not in taken:
+                    labels[c] = str(v)
+        for c, label in labels.items():
+            out[c] = f"{canonical[c]} ({label})"
+    return out
+
+
 def _build_companies(deals: pd.DataFrame, deal_sources: pd.DataFrame, prio: dict[str, int],
-                     domain_aliases: dict[str, str] | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+                     domain_aliases: dict[str, str] | None = None,
+                     cities: dict[str, Any] | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Assign company_id to deals and build the companies table.
 
     One company = deals linked by ANY shared website domain of their source rows
@@ -852,7 +935,12 @@ def _build_companies(deals: pd.DataFrame, deal_sources: pd.DataFrame, prio: dict
     deals["tmp_company_key"] = keys
     deals["company_id"] = [_hash_id("C", k) for k in keys]
 
-    canonical = canonical_names(deal_sources.merge(deals[["deal_id", "company_id"]], on="deal_id"))
+    ds_cid = deal_sources.merge(deals[["deal_id", "company_id"]], on="deal_id")
+    canonical = canonical_names(ds_cid)
+    key_of = dict(zip(deals["company_id"], deals["tmp_company_key"]))
+    domains = {c: (k.split(":", 1)[1] if k.startswith("domain:") else None) for c, k in key_of.items()}
+    if "source_row_id" in ds_cid:
+        canonical = disambiguate_names(canonical, ds_cid, cities or {}, domains)
     # One name per company on every deal (Consolidation "Company"), unless a reviewer fixed the
     # company of a row by hand (row override): that deal keeps the fixed name.
     fixed = deals["tmp_name_fixed"] if "tmp_name_fixed" in deals else pd.Series(False, index=deals.index)

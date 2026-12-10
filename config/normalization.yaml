@@ -181,3 +181,4 @@ investors:
 # (clustering._build_companies links deals sharing any domain).
 domain_aliases:
   defialliance.co: alliance.xyz      # Alliance DAO (formerly DeFi Alliance)
+  linklogis.com.hk: linklogis.com     # Linklogis (The Block uses the Hong Kong domain)

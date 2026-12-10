@@ -104,3 +104,20 @@ def test_round_guard_skips_undated_attach_pairs():
     m, stats = cluster_rows(rows, pairs)
     assert m["a"] != m["b"] and stats["skipped_round_guard"] == 1   # different rounds: kept apart
     assert m["a"] == m["c"]                                          # undated attach: joined
+
+
+def test_disambiguate_shared_names():
+    from dealrecon.clustering import disambiguate_names
+    canonical = {"C1": "Beam", "C2": "Beam", "C3": "Beam", "C4": "Solo"}
+    ds = pd.DataFrame([
+        {"company_id": "C1", "source": "pitchbook", "company_name": "Beam (Financial Software)", "source_row_id": "p1"},
+        {"company_id": "C2", "source": "block", "company_name": "Beam", "source_row_id": "b2"},
+        {"company_id": "C3", "source": "block", "company_name": "Beam", "source_row_id": "b3"},
+        {"company_id": "C4", "source": "block", "company_name": "Solo", "source_row_id": "b4"},
+    ])
+    cities = {"p1": "Tel Aviv", "b2": "Tel Aviv", "b3": None, "b4": "Paris"}
+    out = disambiguate_names(canonical, ds, cities, {"C1": "beam.xyz", "C2": "onbeam.com", "C3": None, "C4": "solo.io"})
+    # C1/C2 share a city -> C1 uses PitchBook's parenthetical, C2 its domain; C3 (no label) stays bare
+    assert out == {"C1": "Beam (Financial Software)", "C2": "Beam (onbeam.com)", "C3": "Beam", "C4": "Solo"}
+    out = disambiguate_names({"C2": "Beam", "C3": "Beam"}, ds, {}, {"C2": None, "C3": None})
+    assert out == {"C2": "Beam (C2)", "C3": "Beam (C3)"}       # nothing else tells them apart

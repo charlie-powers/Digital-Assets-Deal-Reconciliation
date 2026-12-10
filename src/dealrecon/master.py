@@ -9,7 +9,7 @@ Default columns per group: Company, Date, Round, Amount ($M), Category (+ Consol
 and Deal type -- VC round / token sale / commitment / grant / crowdfunding -- + "PitchBook rows
 merged" and "Block rows merged"). Every other original column of each source (raw_deals.raw_record) is an
 optional column, and so are the Consolidation "Amount from" / "Date from" / "Round from" (where
-each consolidated value came from), Sources and Deal ID. groups["export"] = every column, in
+each consolidated value came from), Sources, Deal ID and Company ID. groups["export"] = every column, in
 group order: the CSV export.
 
 A source Round is the source's own label; a label the ingest reads as blank for matching
@@ -159,6 +159,7 @@ def master_list(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> tuple[pd.Data
         f'd.round_from AS "{col("consolidation", "Round from")}"',
         f'd.source_coverage AS "{col("consolidation", "Sources")}"',
         f'd.deal_id AS "{col("consolidation", "Deal ID")}"',
+        f'd.company_id AS "{col("consolidation", "Company ID")}"',
         f'pitchbook.source_row_id AS "{col("pitchbook", "Row ID")}"',
         f'block.source_row_id AS "{col("block", "Row ID")}"',
     ]

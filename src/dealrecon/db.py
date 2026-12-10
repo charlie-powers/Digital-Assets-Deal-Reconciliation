@@ -262,6 +262,15 @@ CREATE TABLE IF NOT EXISTS deal_sources (
     PRIMARY KEY (deal_id, source_row_id)
 );
 
+-- Rows of deals that a correction put below the ingest floor ($1M) with no notable
+-- investor: out of the deals and the master list (export: Excluded sheet). Rebuilt with the deals.
+CREATE TABLE IF NOT EXISTS floor_excluded (
+    source_row_id    VARCHAR,
+    deal_id          VARCHAR,
+    amount_usd       DOUBLE,      -- the deal's corrected amount
+    amount_from      VARCHAR
+);
+
 -- ---------------------------------------------------------------------------
 -- Pages 2-3 (roadmap). Created now, left empty.
 -- 4-level GICS-style hierarchy, one row per sub-industry (flat for easy sunbursts).

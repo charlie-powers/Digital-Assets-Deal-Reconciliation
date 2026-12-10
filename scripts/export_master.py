@@ -36,7 +36,7 @@ from dealrecon.master import GROUPS, col, export_csv, group_of, master_list
 from dealrecon.queries import EXCLUDED_ROWS_SQL
 
 FILL = {"consolidation": "D9EAD3", "pitchbook": "D6E4FF", "block": "FFE5CC"}
-EXTRA = ["Amount from", "Date from", "Round from", "Sources", "Deal ID"]
+EXTRA = ["Amount from", "Date from", "Round from", "Sources", "Deal ID", "Company ID"]
 
 
 def open_ro(cfg, tries: int = 600) -> duckdb.DuckDBPyConnection:
@@ -98,12 +98,14 @@ def excluded_rows(con, cfg) -> pd.DataFrame:
     df = con.execute(f"""
         SELECT n.source, n.source_row_id, n.company_name, coalesce(n.close_date, n.announce_date)::DATE AS date,
                n.amount_usd / 1e6 AS amount_m, n.round_type, n.deal_status, n.drop_reason,
-               n.source_row_id IN ({EXCLUDED_ROWS_SQL}) AS manual, o.note
+               n.source_row_id IN ({EXCLUDED_ROWS_SQL}) AS manual, o.note,
+               f.amount_usd / 1e6 AS floor_amount_m, f.amount_from AS floor_from
         FROM normalized_deals n
+        LEFT JOIN floor_excluded f USING (source_row_id)
         LEFT JOIN (SELECT source_row_id, note FROM row_overrides WHERE field = 'exclude'
                    QUALIFY row_number() OVER (PARTITION BY source_row_id ORDER BY set_at DESC) = 1) o
           USING (source_row_id)
-        WHERE NOT n.included OR n.source_row_id IN ({EXCLUDED_ROWS_SQL})
+        WHERE NOT n.included OR n.source_row_id IN ({EXCLUDED_ROWS_SQL}) OR f.source_row_id IS NOT NULL
         ORDER BY n.source, date NULLS FIRST, n.company_name""").df()
     und = find_undated_matches(con, cfg).set_index("source_row_id")["n_matches"].to_dict()
     min_date = cfg.scope.get("min_date", "")
@@ -111,6 +113,9 @@ def excluded_rows(con, cfg) -> pd.DataFrame:
     def reason(r) -> tuple[str, str]:
         if r.manual:
             return "manual fix", (r.note or "excluded by hand")
+        if pd.notna(r.floor_amount_m):
+            return "floor", (f"below the $1M floor after a correction: the deal's amount is ${r.floor_amount_m:,.2f}M "
+                             f"(from {r.floor_from}); no notable investor")
         if r.drop_reason == "missing_date":
             n = und.get(r.source_row_id)
             if n is None:
@@ -145,6 +150,15 @@ def main() -> None:
         overrides = con.execute("SELECT count(*) FROM row_overrides").fetchone()[0]
         excluded_all = excluded_rows(con, cfg)
         n_undated_out = int(excluded_all["Reason"].str.startswith("no close or announcement date; no deal").sum())
+        stages = ('pre-seed', 'seed', 'series A', 'series B', 'series C', 'series D', 'series E', 'series F', 'series G+')
+        n_stage_conflict = con.execute(f"""
+            WITH r AS (SELECT deal_id, source, any_value(round_type_normalized) AS rt FROM deal_sources
+                       WHERE round_type_normalized IN {stages} GROUP BY ALL)
+            SELECT count(*) FROM r p JOIN r b ON p.deal_id = b.deal_id
+            WHERE p.source = 'pitchbook' AND b.source = 'block' AND p.rt <> b.rt""").fetchone()[0]
+        n_first, n_jan1 = con.execute("""
+            SELECT count(*) FILTER (WHERE day(close_date) = 1),
+                   count(*) FILTER (WHERE day(close_date) = 1 AND month(close_date) = 1) FROM deals""").fetchone()
         cutoffs = con.execute("""
             SELECT source, max(coalesce(close_date, announce_date))::DATE AS latest
             FROM normalized_deals WHERE included GROUP BY source""").df().set_index("source")["latest"].to_dict()
@@ -248,17 +262,17 @@ def main() -> None:
          "pre-review correction the reviewer accepted > PitchBook > The Block ('Amount from'). "
          "Date: a reviewer's date > an accepted AI date correction > PitchBook close date > earliest Block "
          "announce date ('Date from'). Round: a reviewer's round > an accepted AI round correction > the more "
-         "specific source round ('Round from'). Company: the PitchBook name if matched, else the longest "
-         "untruncated name.", False),
+         "specific source round ('Round from'). Company: one canonical name per company -- the most frequent "
+         "PitchBook name with PitchBook's industry / ticker suffix stripped, else the longest untruncated name; "
+         "different companies with the same name get a short disambiguator (HQ city, else PitchBook's own "
+         "suffix or the website), e.g. \"Beam (Tel Aviv)\". Consolidation Company ID identifies the company.", False),
         ("Status: reviewed (a reviewer or the review rules decided a possible duplicate), auto-merged (merged by "
          "the algorithm), unreviewed possible duplicate (still in the review queue), unique (no merge: any possible "
          "duplicates were rejected).", False),
         ("Consolidation category is filled only where both sources' categories match exactly; the taxonomy "
          "(next step) will fill the rest.", False),
-        ("Company: one canonical name per company on every deal -- the most frequent PitchBook name with "
-         "PitchBook's industry / ticker suffix stripped, e.g. \"(Financial Services)\"; else the longest "
-         "untruncated name. Deal type: VC round / token sale / commitment / grant / crowdfunding, from the "
-         "source round labels; the Summary totals exclude commitments.", False),
+        ("Deal type: VC round / token sale / commitment / grant / crowdfunding, from the source round labels; "
+         "the Summary totals exclude commitments.", False),
         ("", False),
         ("Scope", True),
         (f"$1M floor: deals under ${cfg.min_amount_usd / 1e6:,.0f}M are left out, unless an investor is on the "
@@ -293,6 +307,14 @@ def main() -> None:
     r = write_df(a, stats, len(lines) + 1)
     notes = [
         ("Caveats", True),
+        (f"Where the two sources name different stages ({n_stage_conflict:,} merged deals), the list uses "
+         "PitchBook's label unless a reviewer chose otherwise ('Round from').", False),
+        (f"{n_first:,} deals are dated the 1st of a month, {n_jan1:,} of them on January 1: usually the source "
+         "only knew the month or the year.", False),
+        ("Polymarket's two 2026 $1B PitchBook rows (Apr and Sep 2026) are unverified: no credible source "
+         "confirms either round.", False),
+        (f"Deals that a correction put below the $1M floor, with no notable investor, are left out "
+         f"(Excluded sheet, 'floor').", False),
         ("'Decided by rule' pairs had no credible public source either way. Ambiguous pairs lean Match (one deal) "
          "so a round is not counted twice; this can merge a few genuinely separate small or undisclosed deals.", False),
         ("A standard accelerator / incubator check (YC, a16z CSX, Alliance DAO, Techstars...) is a separate deal "
@@ -323,6 +345,8 @@ def main() -> None:
     for letter, w in zip("ABCDEFGHI", (11, 24, 34, 12, 12, 28, 14, 16, 90)):
         x.column_dimensions[letter].width = w
     x.freeze_panes = "A4"
+    if len(excluded_all):   # filter buttons on the header row
+        x.auto_filter.ref = f"A3:{get_column_letter(excluded_all.shape[1])}{3 + len(excluded_all)}"
     excluded_all.to_csv(out.with_name(out.stem.replace("master_list", "excluded_rows") + ".csv"), index=False)
 
     wb.save(out)

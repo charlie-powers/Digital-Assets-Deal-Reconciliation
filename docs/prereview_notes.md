@@ -393,3 +393,15 @@ Open (kept as is):
 - Genesis Digital Assets: the two $250.57M Alameda rows are real separate tranches (FTX Recovery Trust complaint); an Aug 2021 ~$100M tranche is missing from both exports.
 - ChainDD: three separate 2018 rounds (angel, pre-A, Series A) are confirmed, but only a combined >$12M was disclosed; PitchBook's $4M per round is unsourced.
 - AIKON: the 2019 $3M seed has no source (may duplicate the 2018 seed).
+
+## Final fix pass (2026-12-10)
+- Never-compared Block-only vs PitchBook-only pairs (8-30 days apart), auto-final-v1 rules:
+  merged on the AI pre-review (Y): Chia Network seed, GAM3S.GG 2024 raise, Limitless Labs seed,
+  River Series A, Sonic Labs Apr 2021 strategic, Linklogis C+ (Standard Chartered); merged by rule
+  (unsure/low): DeepSquare, Forte, Wincast. Kept apart (N): MoodMiner seed vs Series A, Sonic Labs
+  Mar 2021 strategic vs Apr 2021, Linklogis Oct 2018 Series C vs PitchBook Oct 2018 Series B.
+- Linklogis: PitchBook's Nov 2020 $220M Series C is the Oct 2018 Series C, misdated (AVCJ) -> merged.
+  Open: PitchBook's Oct 2018 $20.25M Series B may be the 2017 Series B (about RMB200M), misdated.
+- GAM3S.GG: Sep 2023 $2M seed and Mar 2024 $2M raise are separate rounds (The National).
+- Polymarket: the two 2026 $1B PitchBook rows (Apr, Sep) remain unverified.
+- Insert Stonks ($0.55M after correction) stays: a notable investor is on the deal (floor exception).

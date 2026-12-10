@@ -149,3 +149,19 @@ def test_pitchbook_round_labels_shown_once(tiny_cfg):
     for v in df[col("pitchbook", "Round")].dropna():
         parts = [p.strip() for p in v.split(" / ")]
         assert len(parts) == len(set(parts)), v
+
+
+def test_floor_after_correction_drops_deal(tiny_cfg):
+    from dealrecon.clustering import build_deals_and_companies
+    run_all(tiny_cfg)
+    _, a, _ = q1(tiny_cfg, BAZ_PAIR)
+    n0 = q1(tiny_cfg, "SELECT count(*) FROM deals")[0]
+    notable = q1(tiny_cfg, "SELECT notable_investors FROM normalized_deals WHERE source_row_id = ?", [a])[0]
+    with connection(tiny_cfg) as con:
+        record_manual_amount(con, tiny_cfg.amount_verifications, a, 500_000, "", "checked")
+        build_deals_and_companies(con, tiny_cfg)
+    gone = q1(tiny_cfg, "SELECT count(*) FROM floor_excluded WHERE source_row_id = ?", [a])[0]
+    if notable:      # a notable investor keeps the deal
+        assert gone == 0
+    else:
+        assert gone == 1 and q1(tiny_cfg, "SELECT count(*) FROM deals")[0] == n0 - 1
