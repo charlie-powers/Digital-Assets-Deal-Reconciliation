@@ -86,6 +86,16 @@ AI_NOTE_PREFIXES = ("accepted AI pre-review", "auto-decided (R")
 SOURCE_LABELS = {"pitchbook": "PitchBook", "block": "The Block"}
 _RANK = {"manual": 1, "ai": 0}
 
+# Typed "Pre-Series A" / "pre-Series A+" / "Pre-Series B": the normalizer leaves these unknown
+# (ambiguous for matching), so a typed one is shown in the standard lowercase style instead.
+_PRE_SERIES = re.compile(r"^\s*pre[- ]?series\s*(?P<letter>[a-z])\s*\+?\s*$", re.IGNORECASE)
+
+
+def pre_series_label(text: Any) -> str | None:
+    """'Pre-Series A' / 'pre-Series A' / 'Pre-Series A+' -> 'pre-series A'; else None."""
+    m = _PRE_SERIES.match(str(text)) if _present(text) else None
+    return f"pre-series {m['letter'].upper()}" if m else None
+
 
 def correction_origin(note: Any) -> str:
     """'ai' for a decision saved by accepting the AI pre-review (bulk approval or the
@@ -258,7 +268,7 @@ def _pick_round_override(rows: list[dict], round_ovr: dict[str, dict] | None,
             info = norm.round_type(o["typed"])
             if info.normalized and info.normalized != UNKNOWN:
                 return info.normalized, bool(info.is_extension)
-        return o["typed"], False
+        return pre_series_label(o["typed"]) or o["typed"], False
     row = next((r for r in rows if r["source_row_id"] == o.get("from_row")), None)
     if row is None:
         return None

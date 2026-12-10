@@ -96,6 +96,15 @@ def test_round_override_beats_most_specific():
     assert merge_fields(rows, PRIO, round_ovr=newer_typed)["round_type"] == "seed"     # latest wins
 
 
+
+@pytest.mark.parametrize("typed,shown", [("Pre-Series A", "pre-series A"), ("pre-Series A", "pre-series A"),
+                                         ("Pre-Series A+", "pre-series A"), ("Pre-Series B", "pre-series B"),
+                                         ("Early Stage VC", "Early Stage VC")])
+def test_typed_pre_series_round_shown_lowercase(typed, shown, norm):
+    rows = [row("block", "b1", round_type_normalized="unknown"), row("pitchbook", "p1", round_type_normalized="unknown")]
+    ovr = {"p1": {"at": pd.Timestamp("2026-01-01"), "from_row": None, "typed": typed, "origin": "manual"}}
+    assert merge_fields(rows, PRIO, norm=norm, round_ovr=ovr)["round_type"] == shown
+
 def _baz_pair(cfg):
     con = duckdb.connect(str(cfg.database), read_only=True)
     try:

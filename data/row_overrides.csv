@@ -6,3 +6,4 @@ block:h4696095875c4db06,amount_usd,547500,https://www.valutafx.com/history/pln-u
 pitchbook:205974-82T,amount_usd,547500,https://www.valutafx.com/history/pln-usd-2022-11-22,"Insert Stonks PLN 2.5M at ~0.219 USD/PLN (Nov 2022), not USD 2.5M",2026-12-09T14:20:06
 pitchbook:180431-38T,amount_usd,,,"Artiox PitchBook 2.5M is the Sep 2021 round's valuation, not the amount raised",2026-12-09T14:20:06
 block:h3c989a560538f4a8,amount_usd,,,"Artiox Block 2.5M (Sep 2021) is the same valuation figure as the PitchBook row, merged into one deal with it",2026-12-09T14:37:35
+pitchbook:123845-59T,exclude,true,,"not a funding round: Sep 2019 corporate equity stake by the parent group, replacing a profit-sharing agreement (PitchBook Deal Class: Corporate)",2026-12-10T11:39:56

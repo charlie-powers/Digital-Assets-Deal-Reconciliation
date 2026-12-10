@@ -382,7 +382,9 @@ shown on the review card.
 - **Round on the review card:** "Round to keep if you press Match" offers *Normal rule*, *A's round*,
   *B's round* or *Type one*. The choice is saved with the decision in `data/review_decisions.csv`
   (`round_from_row` = a row id, or `round_typed` = the label you typed) and re-applied on every
-  rerun; an undo or a later "Not a match" drops it, like the date override.
+  rerun; an undo or a later "Not a match" drops it, like the date override. A typed label is
+  normalized like the source labels; a typed "Pre-Series A" / "pre-Series A+" / "Pre-Series B" shows as
+  `pre-series A` / `pre-series B` (source rows with those labels stay `unknown` for matching).
 - **Row corrections on the review card:** *Correct row A* / *Correct row B* each take an optional
   correct amount ($M), date, round and source URL. They are saved when you press **Match** or
   **Not a match** (never on Skip) into `data/review_decisions.csv` (`a_…` / `b_…` columns) and
@@ -495,7 +497,7 @@ data fixes for a single source row that no pair decision can express. `amount_us
 correct USD amount (a manual amount, e.g. a foreign-currency figure converted; blank = the source
 figure is not an amount, e.g. a valuation), `company_name` = the company the row really belongs to,
 `exclude` = `true` for a row that is not a funding round (left out of the deals and the master list;
-its queued pairs leave the queue). Latest row per (row, field) wins; source values are never
+its queued pairs leave the queue; listed with its reason on the master export's About sheet). Latest row per (row, field) wins; source values are never
 changed. Applied on the next rebuild (any decision, or *Run ingest + matching*).
 
 ## Handoff: review decisions travel with the repo

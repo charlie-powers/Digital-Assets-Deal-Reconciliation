@@ -31,6 +31,7 @@ from openpyxl.utils import get_column_letter
 
 from dealrecon.config import load_config
 from dealrecon.master import GROUPS, col, export_csv, group_of, master_list
+from dealrecon.queries import EXCLUDED_ROWS_SQL
 
 FILL = {"consolidation": "D9EAD3", "pitchbook": "D6E4FF", "block": "FFE5CC"}
 EXTRA = ["Amount from", "Date from", "Round from", "Sources", "Deal ID"]
@@ -92,6 +93,17 @@ def main() -> None:
         queue = con.execute("SELECT count(*) FROM match_candidates WHERE status = 'needs_review'").fetchone()[0]
         n_rows = con.execute("SELECT count(*) FROM deal_sources").fetchone()[0]
         overrides = con.execute("SELECT count(*) FROM row_overrides").fetchone()[0]
+        # Rows taken out of the master list by hand ("not a funding round"), for the About sheet.
+        excluded = con.execute(f"""
+            SELECT n.source AS "Source", n.source_row_id AS "Source row", n.company_name AS "Company",
+                   coalesce(n.close_date, n.announce_date)::DATE AS "Date", n.amount_usd / 1e6 AS "Amount ($M)",
+                   n.round_type AS "Source round", o.note AS "Reason"
+            FROM normalized_deals n
+            JOIN (SELECT source_row_id, note FROM row_overrides WHERE field = 'exclude'
+                  QUALIFY row_number() OVER (PARTITION BY source_row_id ORDER BY set_at DESC) = 1) o
+              USING (source_row_id)
+            WHERE n.source_row_id IN ({EXCLUDED_ROWS_SQL})
+            ORDER BY "Date" """).df()
     finally:
         con.close()
 
@@ -195,15 +207,21 @@ def main() -> None:
          "so a round is not counted twice; this can merge a few genuinely separate small or undisclosed deals.", False),
         ("A standard accelerator / incubator check (YC, a16z CSX, Alliance DAO, Techstars...) is a separate deal "
          "from the round that follows, unless the source says the round's total includes it.", False),
-        (f"Manual row fixes applied: {overrides} (currency conversions, a misattributed company, a non-funding row "
-         "excluded, valuations recorded as amounts). Pairs still in the review queue: "
+        (f"Manual row fixes applied: {overrides} (currency conversions, a misattributed company, non-funding rows "
+         "excluded (listed below), valuations recorded as amounts). Pairs still in the review queue: "
          f"{queue}.", False),
+        ("In scope (crypto/digital assets): some PitchBook rows matched the export's \"blockchain\" keyword but "
+         "are not crypto or digital-asset companies. They are kept here for now; the taxonomy (next step) will "
+         "tag them so they can be filtered out.", False),
         ("Open questions and data issues from the AI pre-review: docs/prereview_notes.md in the repository.", False),
+        ("", False),
+        (f"Rows excluded from the master list (manual fix: not a funding round): {len(excluded)}", True),
     ]
     for i, (text, bold) in enumerate(notes, r):
         c = a.cell(i, 1, text)
         c.font = Font(bold=bold)
         c.alignment = Alignment(wrap_text=True)
+    write_df(a, excluded, r + len(notes), money=("Amount ($M)",))
     a.column_dimensions["A"].width = 110
     for letter in "BCD":
         a.column_dimensions[letter].width = 14
