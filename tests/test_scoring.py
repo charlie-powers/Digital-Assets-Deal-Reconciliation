@@ -44,6 +44,19 @@ def test_different_rounds_same_amount_close_dates_go_to_review(cfg, make_pair):
     assert st == "rejected"                                   # amount missing: not "identical"
 
 
+
+def test_cross_source_round_conflict_within_7_days_goes_to_review(cfg, make_pair):
+    # Block vs PitchBook, same company, different rounds and amounts (PitchBook cumulative): review.
+    a = {**FOO, "round": "Seed", "date": "2021-03-01", "amount": 5_000_000}
+    b = {**FOO, "round": "Series A", "date": "2021-03-06", "amount": 13_000_000}
+    pair = make_pair(a, b).assign(source_a="block", source_b="pitchbook")
+    row = score_pairs(pair, cfg.matching).iloc[0]
+    assert row["status"] == "needs_review" and "two sources" in row["reason"], row["reason"]
+    far = make_pair(a, {**b, "date": "2021-03-12"}).assign(source_a="block", source_b="pitchbook")
+    assert score_pairs(far, cfg.matching).iloc[0]["status"] == "rejected"          # 11 days apart
+    same_src = make_pair(a, b).assign(source_a="block", source_b="block")
+    assert score_pairs(same_src, cfg.matching).iloc[0]["status"] == "rejected"     # within one source
+
 def test_same_round_far_apart_are_different_deals(cfg, make_pair):
     st, _ = status(cfg, make_pair,
                    {**FOO, "round": "Strategic", "date": "2021-01-01"},

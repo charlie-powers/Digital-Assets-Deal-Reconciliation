@@ -97,6 +97,47 @@ def pre_series_label(text: Any) -> str | None:
     return f"pre-series {m['letter'].upper()}" if m else None
 
 
+_GROWTH = re.compile(r"growth\s+equity", re.IGNORECASE)
+DEAL_TYPES = ("VC round", "token sale", "commitment", "grant", "crowdfunding")
+
+
+def display_round(rnd: Any, ext_rows: list[dict], all_rows: list[dict], norm: Normalizer | None) -> Any:
+    """Master-list round label. Matching keeps its own labels; only the shown round changes:
+      extension -> '<base> extension' (seed extension, series A extension) from the source label
+      unknown   -> 'pre-series A' / 'pre-series B' / 'growth equity' when a source row says so."""
+    if rnd == "extension" and norm is not None:
+        for r in ext_rows:
+            lab = r.get("round_type")
+            base = norm.round_type(lab).base if _present(lab) else None
+            if _present(base) and base not in (UNKNOWN, "extension"):
+                return f"{base} extension"
+    if rnd == UNKNOWN:
+        labels = [r.get("round_type") for r in all_rows if _present(r.get("round_type"))]
+        for lab in labels:
+            if (p := pre_series_label(lab)) is not None:
+                return p
+        if any(_GROWTH.search(str(lab)) for lab in labels):
+            return "growth equity"
+    return rnd
+
+
+def deal_type(rows: list[dict], rnd: Any, stages: set[str]) -> str:
+    """VC round | token sale | commitment | grant | crowdfunding, from the source round labels.
+    A commitment (pledged capital, e.g. Block 'Commitment') wins over everything; grant and
+    crowdfunding only when the consolidated round is not a VC stage."""
+    labels = " | ".join(str(r.get("round_type")).lower() for r in rows if _present(r.get("round_type")))
+    if "commitment" in labels:
+        return "commitment"
+    if rnd not in stages:
+        if re.search(r"\bgrant\b", labels):
+            return "grant"
+        if "crowdfund" in labels:
+            return "crowdfunding"
+    if rnd == "token sale":
+        return "token sale"
+    return "VC round"
+
+
 def correction_origin(note: Any) -> str:
     """'ai' for a decision saved by accepting the AI pre-review (bulk approval or the
     auto-decide rules), else 'manual'."""
@@ -491,12 +532,19 @@ def merge_fields(rows: list[dict], prio: dict[str, int], verifs: dict[str, dict]
         ai_only = all(o.get("origin") == "ai" for o in found)
         (rnd, is_ext) = ovr
         round_source, round_from = ("ai_correction", "AI correction") if ai_only else ("manual", "manual")
+        o = max(found, key=lambda o: (_RANK[o.get("origin", "manual")], pd.Timestamp(o["at"])))
+        ext_rows = [r for r in g if r["source_row_id"] == o.get("from_row")]
+        all_rows = ext_rows
+    else:
+        ext_rows, all_rows = [rnd_row], g
+    rnd = display_round(rnd, ext_rows, all_rows, norm)
     out = {
         "company_name": _pick_name(g),
         "round_type": rnd,
         "is_extension": is_ext,
         "round_source": round_source,
         "round_from": round_from,
+        "deal_type": deal_type(g, rnd, stage_set),
         "amount_usd": amount_usd,
         "amount_source": amount_source,
         "amount_from": amount_from,
@@ -669,6 +717,8 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
             "date_source": m["date_source"],
             "date_from": m["date_from"],
             "round_from": m["round_from"],
+            "deal_type": m["deal_type"],
+            "tmp_name_fixed": bool(row_ovr) and any("company_name" in row_ovr.get(r["source_row_id"], {}) for r in g),
             "date_diff_days": int((max(dates) - min(dates)).days) if dates else 0,
             "amount_diff_pct": diff_pct,
             "amount_conflict": bool(len(amounts) > 1 and diff_pct is not None and diff_pct > conflict_pct),
@@ -699,13 +749,35 @@ def build_deals_and_companies(con: duckdb.DuckDBPyConnection, cfg: AppConfig) ->
     deal_sources = pd.DataFrame(source_records)
     companies, deals = _build_companies(deals, deal_sources, prio)
 
-    replace_table(con, "deals", deals.drop(columns=["tmp_root", "tmp_names", "tmp_domain"]))
+    replace_table(con, "deals", deals.drop(columns=["tmp_root", "tmp_names", "tmp_domain", "tmp_name_fixed"], errors="ignore"))
     replace_table(con, "deal_sources", deal_sources)
     replace_table(con, "companies", companies)
 
     coverage = deals["source_coverage"].value_counts().to_dict() if len(deals) else {}
     return {"deals": len(deals), "companies": len(companies),
             "coverage": {k: int(v) for k, v in coverage.items()}, **cstats}
+
+
+_SUFFIX = re.compile(r"\s*\([^()]*\)\s*$")   # PitchBook "(Financial Services)", "(LON: QBT)"
+
+
+def canonical_names(ds: pd.DataFrame) -> dict[str, str]:
+    """company_id -> one canonical name: the most frequent PitchBook name with PitchBook's
+    trailing parenthetical (industry / ticker) stripped; with no PitchBook row, the longest
+    untruncated name (as for a single deal). ds: deal_sources rows with company_id."""
+    out: dict[str, str] = {}
+    for cid, g in ds.groupby("company_id", sort=False):
+        pb = [(_SUFFIX.sub("", str(x)).strip() or str(x)) for x in g.loc[g["source"] == "pitchbook", "company_name"]
+              if _present(x)]
+        if pb:
+            counts = Counter(pb)
+            out[cid] = max(counts, key=lambda x: (counts[x], -pb.index(x)))
+            continue
+        names = [str(x) for x in g["company_name"] if _present(x)]
+        if names:
+            full = [x for x in names if not x.rstrip().endswith(TRUNCATED)] or names
+            out[cid] = max(full, key=lambda x: (len(x), -names.index(x)))
+    return out
 
 
 def _build_companies(deals: pd.DataFrame, deal_sources: pd.DataFrame,
@@ -735,15 +807,12 @@ def _build_companies(deals: pd.DataFrame, deal_sources: pd.DataFrame,
     deals["tmp_company_key"] = keys
     deals["company_id"] = [_hash_id("C", k) for k in keys]
 
-    # Canonical name: most frequent raw name across the company's source rows;
-    # ties go to the higher-priority source.
-    ds = deal_sources.merge(deals[["deal_id", "company_id"]], on="deal_id")
-    ds["_prio"] = ds["source"].map(prio).fillna(len(prio))
-    name_counts = (ds.groupby(["company_id", "company_name"])
-                   .agg(n=("deal_id", "size"), p=("_prio", "min")).reset_index()
-                   .sort_values(["company_id", "n", "p"], ascending=[True, False, True])
-                   .drop_duplicates("company_id"))
-    canonical = dict(zip(name_counts["company_id"], name_counts["company_name"]))
+    canonical = canonical_names(deal_sources.merge(deals[["deal_id", "company_id"]], on="deal_id"))
+    # One name per company on every deal (Consolidation "Company"), unless a reviewer fixed the
+    # company of a row by hand (row override): that deal keeps the fixed name.
+    fixed = deals["tmp_name_fixed"] if "tmp_name_fixed" in deals else pd.Series(False, index=deals.index)
+    deals["company_name"] = [n if f else canonical.get(c, n)
+                             for n, f, c in zip(deals["company_name"], fixed, deals["company_id"])]
 
     companies = deals.groupby("company_id").agg(
         tmp_company_key=("tmp_company_key", "first"),

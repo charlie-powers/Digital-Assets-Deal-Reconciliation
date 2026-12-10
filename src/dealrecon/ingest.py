@@ -18,6 +18,10 @@ Steps per source (block, pitchbook):
         missing_amount     no amount -- unless keep_undisclosed_amounts (row kept,
                            amount_disclosed = false)
         missing_date       neither a close nor an announcement date
+        out_of_scope_company  a company listed in settings ingest.scope.exclude_companies
+                           (matched on normalized name or website domain), e.g. a non-crypto
+                           conglomerate that matched the export keywords
+        before_scope_date  dated before settings ingest.scope.min_date
         below_threshold    disclosed amount < settings ingest.min_amount_usd -- unless an
                            investor matches config/notable_investors.yaml (row kept;
                            normalized_deals.notable_investors names the match)
@@ -289,6 +293,15 @@ def assign_source_row_ids(df: pd.DataFrame, source: str, norm: Normalizer) -> pd
 
 # ------------------------------------------------------------- normalize
 
+def _out_of_scope_company(nd: pd.DataFrame, cfg: AppConfig, norm: Normalizer) -> pd.Series:
+    """Rows of a company in settings ingest.scope.exclude_companies ({name, domain} entries):
+    normalized company name equal to the entry's normalized name, or the same website domain."""
+    entries = cfg.scope.get("exclude_companies") or []
+    names = {norm.company_name(e.get("name")) for e in entries if e.get("name")} - {None, ""}
+    domains = {norm.domain(e.get("domain")) for e in entries if e.get("domain")} - {None, ""}
+    return nd["company_name_normalized"].isin(names) | nd["website_domain"].isin(domains)
+
+
 def normalize_rows(raw: pd.DataFrame, norm: Normalizer, cfg: AppConfig,
                    source_cfg: dict[str, Any] | None = None) -> pd.DataFrame:
     """Build normalized_deals rows (common deal schema + matching keys + filter)."""
@@ -346,6 +359,9 @@ def normalize_rows(raw: pd.DataFrame, norm: Normalizer, cfg: AppConfig,
         ("excluded_status", excluded_status),
         ("missing_amount", nd["amount_usd"].isna() & (not keep_undisclosed)),
         ("missing_date", nd["match_date"].isna()),
+        ("out_of_scope_company", _out_of_scope_company(nd, cfg, norm)),
+        ("before_scope_date", nd["match_date"] < pd.Timestamp(cfg.scope["min_date"]) if cfg.scope.get("min_date")
+         else pd.Series(False, index=nd.index)),
         ("below_threshold", nd["amount_usd"].notna() & (nd["amount_usd"] < cfg.min_amount_usd)
                             & nd["notable_investors"].isna()),
     ]

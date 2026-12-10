@@ -45,6 +45,9 @@ hard_rules:
   round_conflict_review:
     max_amount_diff_pct: 5
     max_date_gap_days: 30
+    # Block vs PitchBook rows of a plausible same company this close together are never rejected
+    # on round labels alone (whatever the amounts: PitchBook amounts are often cumulative): review.
+    cross_source_max_date_gap_days: 7
   # Extensions / tranches / a blank round type on either side can never be
   # auto-merged; such pairs go to review (if plausibly the same company) or are rejected.
 
@@ -198,6 +201,8 @@ tranche_check:
 final_scan:
   amount_max_days: 180
   round_max_days: 30
+  # (c) a Block-only deal and a PitchBook-only deal of the same company this close -> flag "final review"
+  cross_source_max_days: 7
 
 within_source_auto_reject:
   enabled: true

@@ -5,8 +5,9 @@
     PitchBook       the PitchBook row's ORIGINAL values (raw_deals, never edited)
     The Block       the Block row's ORIGINAL values (raw_deals, never edited)
 
-Default columns per group: Company, Date, Round, Amount ($M), Category (+ Consolidation Status,
-+ "Block rows merged"). Every other original column of each source (raw_deals.raw_record) is an
+Default columns per group: Company, Date, Round, Amount ($M), Category (+ Consolidation Status
+and Deal type -- VC round / token sale / commitment / grant / crowdfunding -- + "PitchBook rows
+merged" and "Block rows merged"). Every other original column of each source (raw_deals.raw_record) is an
 optional column, and so are the Consolidation "Amount from" / "Date from" / "Round from" (where
 each consolidated value came from), Sources and Deal ID. groups["export"] = every column, in
 group order: the CSV export.
@@ -146,12 +147,13 @@ def master_list(con: duckdb.DuckDBPyConnection, cfg: AppConfig) -> tuple[pd.Data
         ]
     block_rows = col("block", "Block rows merged")
     pb_rows = col("pitchbook", "PitchBook rows merged")
+    select.insert(6, f'd.deal_type AS "{col("consolidation", "Deal type")}"')
+    select.append(f'pitchbook.n_rows AS "{pb_rows}"')
     select.append(f'block.n_rows AS "{block_rows}"')
     default = [c.rsplit(' AS "', 1)[1].rstrip('"') for c in select]
 
     # optional columns
-    opt_select = [f'pitchbook.n_rows AS "{pb_rows}"']
-    opt_select += [
+    opt_select = [
         f'd.amount_from AS "{col("consolidation", "Amount from")}"',
         f'd.date_from AS "{col("consolidation", "Date from")}"',
         f'd.round_from AS "{col("consolidation", "Round from")}"',

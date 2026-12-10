@@ -312,6 +312,10 @@ Companies raise many rounds, so these run before any score:
     known rounds with amounts **within 5%** and dates **≤ 30 days** apart (e.g. Series A vs Series B,
     $8M, same day) are sent to **review** instead of being rejected: likely one deal labelled
     differently. Never auto-merged.
+  - **Block vs PitchBook, same company, ≤ 7 days** (`round_conflict_review.cross_source_max_date_gap_days`):
+    never rejected on round labels alone, whatever the amounts (PitchBook amounts are often
+    cumulative): sent to review, flagged "final review". When merging, the AI pre-review puts the
+    single round's own amount in the cumulative row's correction.
 - **Exact duplicates within one source → auto-merged.** If the normalized name, website domain,
   round type, date and amount are all identical (both amounts undisclosed counts as identical),
   the pair auto-merges even for unknown or extension rounds, because nothing differs
@@ -352,6 +356,20 @@ Each pair gets a plain-English `reason` (for example "extension/tranche involved
 shown on the review card.
 
 ### 6. Building deals and companies
+- **Scope** (`settings.yaml` → `ingest`): deals under $1M are left out unless an investor is on the
+  notable-investor list; PitchBook rows must be Completed; rows dated before `scope.min_date`
+  (2009-01-01) and companies in `scope.exclude_companies` (Ant Group, JD Digits: non-crypto) are left
+  out (`drop_reason` before_scope_date / out_of_scope_company).
+- **Undated PitchBook rows** (`undated.py`): a row with no date that matches exactly one built deal of
+  the same company (domain or normalized name) with the same amount (within 1%) joins that deal; the
+  rest stay out. Every row left out is on the master export's **Excluded** sheet with its reason.
+- **Final duplicate scan** (`final_scan.py`) rule (c): a Block-only deal and a PitchBook-only deal of
+  the same company ≤ 7 days apart are queued with flag "final review".
+- **Master-list labels:** one canonical company name per company (most frequent PitchBook name with its
+  "(Industry)" / ticker suffix stripped, else the longest untruncated name; a hand-fixed company name
+  wins); round shown as `pre-series A/B`, `growth equity`, `<base> extension` (seed extension, series A
+  extension) where the matcher's own label is unknown / extension; **Deal type** = VC round / token
+  sale / commitment / grant / crowdfunding (commitments are left out of the Summary totals).
 - **Deals:** union-find over `confirmed` and `auto_merged` pairs. A reviewer's "Not a match" is a
   hard cannot-link, even through a chain of other matches. Auto-merges are also blocked from mixing
   different known round types in one deal.

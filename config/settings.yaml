@@ -54,6 +54,16 @@ ingest:
   # (strict name / variant match; see the file). Kept rows record the match in
   # normalized_deals.notable_investors. Set to null to disable.
   notable_investors: config/notable_investors.yaml
+  # Out of scope (rows kept in normalized_deals with included = false and a drop_reason;
+  # listed on the master export's "Excluded" sheet):
+  #   min_date           rows dated before this -> before_scope_date
+  #   exclude_companies  non-crypto companies that matched the export keywords -> out_of_scope_company
+  #                      (normalized name or website domain)
+  scope:
+    min_date: 2009-01-01
+    exclude_companies:
+      - {name: Ant Group, domain: antgroup.com}
+      - {name: JD Digits, domain: jddglobal.com}
 
 merge:
   # When one deal has rows from several sources, the merged value (close date,

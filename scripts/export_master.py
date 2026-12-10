@@ -8,7 +8,9 @@ Sheets (xlsx)
   Master list  one row per deal: Consolidation | PitchBook | The Block default columns (as in the
                app's Master list tab) plus where the amount / date / round came from and the deal id
   Summary      deals and $ raised by year, by round and by source coverage
-  About        how the list was built, how the review was decided, caveats
+  About        how the list was built, scope rules, source cut-off dates, how the review was decided, caveats
+  Excluded     every source row not in the master list (ingest filter or manual fix) with its reason
+               (also written as reports/excluded_rows_<date>.csv)
 
 Usage:  python scripts/export_master.py [--out PATH]
 Opens the database read-only (retries while the app holds it), so the app can stay running.
@@ -78,6 +80,54 @@ def write_df(ws, df: pd.DataFrame, start_row: int = 1, money: tuple[str, ...] = 
     return start_row + len(df) + 2
 
 
+SOURCE_NAMES = {"block": "The Block", "pitchbook": "PitchBook"}
+REASONS = {
+    "below_threshold": "under the $1M floor (no notable investor)",
+    "excluded_status": "deal not completed (Deal Status: {status})",
+    "missing_name": "no company name",
+    "missing_amount": "no amount",
+    "out_of_scope_company": "out of scope: not a crypto / digital-asset company",
+    "before_scope_date": "out of scope: dated before {min_date}",
+}
+
+
+def excluded_rows(con, cfg) -> pd.DataFrame:
+    """Every source row not in the master list: dropped at ingest (drop_reason) or excluded by a
+    manual row fix (row_overrides exclude), with a reason in words."""
+    from dealrecon.undated import find_undated_matches
+    df = con.execute(f"""
+        SELECT n.source, n.source_row_id, n.company_name, coalesce(n.close_date, n.announce_date)::DATE AS date,
+               n.amount_usd / 1e6 AS amount_m, n.round_type, n.deal_status, n.drop_reason,
+               n.source_row_id IN ({EXCLUDED_ROWS_SQL}) AS manual, o.note
+        FROM normalized_deals n
+        LEFT JOIN (SELECT source_row_id, note FROM row_overrides WHERE field = 'exclude'
+                   QUALIFY row_number() OVER (PARTITION BY source_row_id ORDER BY set_at DESC) = 1) o
+          USING (source_row_id)
+        WHERE NOT n.included OR n.source_row_id IN ({EXCLUDED_ROWS_SQL})
+        ORDER BY n.source, date NULLS FIRST, n.company_name""").df()
+    und = find_undated_matches(con, cfg).set_index("source_row_id")["n_matches"].to_dict()
+    min_date = cfg.scope.get("min_date", "")
+
+    def reason(r) -> tuple[str, str]:
+        if r.manual:
+            return "manual fix", (r.note or "excluded by hand")
+        if r.drop_reason == "missing_date":
+            n = und.get(r.source_row_id)
+            if n is None:
+                return "ingest", "no close or announcement date (and under the $1M floor)"
+            if n > 1:
+                return "ingest", f"no close or announcement date; {n} deals of the company have this amount (ambiguous)"
+            return "ingest", "no close or announcement date; no deal of the same company with this amount"
+        text = REASONS.get(r.drop_reason, r.drop_reason or "")
+        return "ingest", text.format(status=r.deal_status or "blank", min_date=min_date)
+
+    by, why = zip(*[reason(r) for r in df.itertuples(index=False)]) if len(df) else ((), ())
+    return pd.DataFrame({"Source": df["source"].map(SOURCE_NAMES), "Source row": df["source_row_id"],
+                         "Company": df["company_name"], "Date": df["date"], "Amount ($M)": df["amount_m"],
+                         "Source round": df["round_type"], "Deal status": df["deal_status"],
+                         "Excluded by": list(by), "Reason": list(why)})
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path)
@@ -93,6 +143,10 @@ def main() -> None:
         queue = con.execute("SELECT count(*) FROM match_candidates WHERE status = 'needs_review'").fetchone()[0]
         n_rows = con.execute("SELECT count(*) FROM deal_sources").fetchone()[0]
         overrides = con.execute("SELECT count(*) FROM row_overrides").fetchone()[0]
+        excluded_all = excluded_rows(con, cfg)
+        cutoffs = con.execute("""
+            SELECT source, max(coalesce(close_date, announce_date))::DATE AS latest
+            FROM normalized_deals WHERE included GROUP BY source""").df().set_index("source")["latest"].to_dict()
         # Rows taken out of the master list by hand ("not a funding round"), for the About sheet.
         excluded = con.execute(f"""
             SELECT n.source AS "Source", n.source_row_id AS "Source row", n.company_name AS "Company",
@@ -159,18 +213,24 @@ def main() -> None:
     has_pb, has_b = df[col("pitchbook", "Company")].notna(), df[col("block", "Company")].notna()
     cov = pd.Series("Both sources", index=df.index).where(has_pb & has_b,
                                                           pd.Series("PitchBook only", index=df.index).where(has_pb, "The Block only"))
-    base = df.assign(Coverage=cov, Year=pd.to_datetime(df[dt]).dt.year, Round=df[col("consolidation", "Round")])
-    agg = lambda g: base.groupby(g).agg(**{"Deals": (amt, "size"), "Disclosed": (amt, "count"),   # noqa: E731
-                                           "Raised ($M)": (amt, "sum")}).reset_index()
+    dtype = df[col("consolidation", "Deal type")]
+    full = df.assign(Coverage=cov, Year=pd.to_datetime(df[dt]).dt.year, Round=df[col("consolidation", "Round")],
+                     **{"Deal type": dtype, "Status": df[col("consolidation", "Status")]})
+    counted = dtype != "commitment"        # commitments (pledged capital) are not counted in the totals
+    base = full[counted]
+    agg = lambda g, b=None: (base if b is None else b).groupby(g).agg(   # noqa: E731
+        **{"Deals": (amt, "size"), "Disclosed": (amt, "count"), "Raised ($M)": (amt, "sum")}).reset_index()
     s.cell(1, 1, f"Master list as of {date.today().isoformat()}: {len(df):,} deals from {n_rows:,} source rows "
                  f"({int((has_pb & has_b).sum()):,} in both sources)").font = Font(bold=True, size=12)
+    s.cell(2, 1, f"Totals below exclude the {int((~counted).sum()):,} commitments (pledged capital, not a "
+                 f"raise; ${full.loc[~counted, amt].sum():,.1f}M) -- see the Deal type table.")
     r = write_df(s, agg("Coverage"), 3, money=("Raised ($M)",))
     by_year = agg("Year").sort_values("Year", ascending=False)
     by_year["Year"] = by_year["Year"].astype("Int64")
     r = write_df(s, by_year, r, money=("Raised ($M)",))
     r = write_df(s, agg("Round").sort_values("Raised ($M)", ascending=False), r, money=("Raised ($M)",))
-    base = base.assign(Status=df[col("consolidation", "Status")])
-    write_df(s, agg("Status").sort_values("Deals", ascending=False), r, money=("Raised ($M)",))
+    r = write_df(s, agg("Status").sort_values("Deals", ascending=False), r, money=("Raised ($M)",))
+    write_df(s, agg("Deal type", full).sort_values("Deals", ascending=False), r, money=("Raised ($M)",))
     for letter, w in zip("ABCD", (18, 10, 10, 14)):
         s.column_dimensions[letter].width = w
 
@@ -193,6 +253,27 @@ def main() -> None:
          "possible duplicate).", False),
         ("Consolidation category is filled only where both sources' categories match exactly; the taxonomy "
          "(next step) will fill the rest.", False),
+        ("Company: one canonical name per company on every deal -- the most frequent PitchBook name with "
+         "PitchBook's industry / ticker suffix stripped, e.g. \"(Financial Services)\"; else the longest "
+         "untruncated name. Deal type: VC round / token sale / commitment / grant / crowdfunding, from the "
+         "source round labels; the Summary totals exclude commitments.", False),
+        ("", False),
+        ("Scope", True),
+        (f"$1M floor: deals under ${cfg.min_amount_usd / 1e6:,.0f}M are left out, unless an investor is on the "
+         "notable-investor list (config/notable_investors.yaml), then the deal is kept. Undisclosed amounts are "
+         "kept.", False),
+        ("Completed deals only: PitchBook rows whose Deal Status is not Completed (failed, cancelled, upcoming) "
+         "are left out.", False),
+        ("Tranche rule: a round raised in tranches is one deal at the combined total, dated at the final close.",
+         False),
+        (f"Out of scope: deals dated before {cfg.scope.get('min_date', 'n/a')}, and non-crypto conglomerates "
+         f"that matched the export keywords ({', '.join(e.get('name', '') for e in cfg.scope.get('exclude_companies') or [])})"
+         ". Undated PitchBook rows join an existing deal of the same company with the same amount; the rest "
+         "are left out.", False),
+        ("Source cut-off dates (latest deal date in each export): "
+         + "; ".join(f"{SOURCE_NAMES.get(k, k)} {str(v)[:10]}" for k, v in sorted(cutoffs.items())) + ".", False),
+        (f"Every row left out (at ingest or by a manual fix) is on the Excluded sheet with its reason: "
+         f"{len(excluded_all):,} rows.", False),
         ("", False),
         ("How the review queue was decided", True),
     ]
@@ -225,6 +306,15 @@ def main() -> None:
     a.column_dimensions["A"].width = 110
     for letter in "BCD":
         a.column_dimensions[letter].width = 14
+
+    # Excluded: every source row not in the master list, with the reason
+    x = wb.create_sheet("Excluded")
+    x.cell(1, 1, f"Source rows not in the master list: {len(excluded_all):,}").font = Font(bold=True, size=12)
+    write_df(x, excluded_all, 3, money=("Amount ($M)",))
+    for letter, w in zip("ABCDEFGHI", (11, 24, 34, 12, 12, 28, 14, 16, 90)):
+        x.column_dimensions[letter].width = w
+    x.freeze_panes = "A4"
+    excluded_all.to_csv(out.with_name(out.stem.replace("master_list", "excluded_rows") + ".csv"), index=False)
 
     wb.save(out)
     print(f"wrote {out}  ({len(df):,} deals)")

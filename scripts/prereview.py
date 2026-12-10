@@ -61,6 +61,7 @@ def main() -> None:
     t.add_argument("--limit", type=int, default=60)
     t.add_argument("--out", required=True, help="CSV path OUTSIDE the repo")
     t.add_argument("--include-autoreject", action="store_true")
+    t.add_argument("--redo", action="store_true", help="also queued pairs that already have a pre-review")
     a = sub.add_parser("add")
     a.add_argument("results")
     args = ap.parse_args()
@@ -87,7 +88,7 @@ def main() -> None:
         out = Path(args.out).resolve()
         if ROOT in out.parents and "raw" not in out.parts:
             sys.exit(f"refusing to write licensed fields inside the repo: {out}")
-        todo = q[~q["prereviewed"] & (args.include_autoreject | ~q["auto_reject"])].copy()
+        todo = q[(args.redo | ~q["prereviewed"]) & (args.include_autoreject | ~q["auto_reject"])].copy()
         todo["max_amount"] = todo[["amount_usd_a", "amount_usd_b"]].max(axis=1)
         todo = todo.sort_values(["max_amount", "pair_id"], ascending=[False, True], na_position="last")
         todo = todo.head(args.limit)

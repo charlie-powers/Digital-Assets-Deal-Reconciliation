@@ -9,6 +9,8 @@ Decision order (first match wins) -- "same company != same deal":
              their base round, so A-1 vs seed is a conflict but A-1 vs series A is not)
              -- EXCEPT (hard_rules.round_conflict_review) when the amounts are within 5%
              and the dates within 30 days for a plausible same company: REVIEW
+             -- and for a cross-source (Block vs PitchBook) pair of the same company
+             within cross_source_max_date_gap_days (7): REVIEW, whatever the amounts
   2. REJECT  match dates more than hard_rules.max_date_gap_days apart
   3. AUTO    same company AND identical known round (no extension, nothing blank)
              AND gap <= auto_merge.max_date_gap_days AND amount within
@@ -251,12 +253,23 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
     # Different known rounds but the same amount, close dates -> review, not a hard reject.
     crr = (mcfg.get("hard_rules") or {}).get("round_conflict_review") or {}
     conflict_review = np.zeros(len(out), dtype=bool)
+    cross_review = np.zeros(len(out), dtype=bool)
     if crr:
         diff_v = out["amount_diff_pct"].to_numpy(dtype=float, na_value=np.nan)
         gap_c = gap.to_numpy(dtype=float, na_value=np.inf)
         conflict_review = (np.asarray(is_conflict, dtype=bool) & np.asarray(plausible, dtype=bool)
                            & (diff_v <= float(crr.get("max_amount_diff_pct", 5)))
                            & (gap_c <= float(crr.get("max_date_gap_days", 30))))
+        # Cross-source pairs of the same company (same_company: domain, or name >= 90 with no
+        # conflicting domain) this close together are never
+        # rejected on the round labels alone (the sources label the same round differently).
+        xdays = crr.get("cross_source_max_date_gap_days")
+        cross_review = np.zeros(len(out), dtype=bool)
+        if xdays is not None and "source_a" in out and "source_b" in out:
+            cross_review = (np.asarray(is_conflict, dtype=bool) & np.asarray(same_company, dtype=bool)
+                            & (out["source_a"] != out["source_b"]).to_numpy() & (gap_c <= float(xdays))
+                            & ~conflict_review)
+        conflict_review = conflict_review | cross_review
         is_conflict = np.asarray(is_conflict, dtype=bool) & ~conflict_review
         review_ok = np.asarray(review_ok, dtype=bool) | conflict_review
         auto_ok = np.asarray(auto_ok, dtype=bool) & ~conflict_review
@@ -276,6 +289,10 @@ def score_pairs(pairs: pd.DataFrame, mcfg: dict[str, Any]) -> pd.DataFrame:
                           "- would have auto-merged; review")
     na_, nb_ = out["round_type_normalized_a"].to_numpy(), out["round_type_normalized_b"].to_numpy()
     for k in np.flatnonzero(conflict_review & (status == "needs_review")):
+        if cross_review[k]:
+            reasons[k] = (f"different rounds ({na_[k]} vs {nb_[k]}) but the two sources {int(gap_v[k])} days "
+                          "apart - possibly one deal labelled differently (PitchBook amounts may be cumulative); review")
+            continue
         reasons[k] = (f"different rounds ({na_[k]} vs {nb_[k]}) but amounts within "
                       f"{float(crr.get('max_amount_diff_pct', 5)):g}% and {int(gap_v[k])} days apart "
                       "- possibly one deal labelled differently; review")

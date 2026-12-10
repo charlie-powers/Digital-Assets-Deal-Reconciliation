@@ -19,6 +19,7 @@ from dealrecon.ingest import ingest
 from dealrecon.matching import run_matching
 from dealrecon.final_scan import add_final_scan_candidates
 from dealrecon.tranches import add_tranche_candidates
+from dealrecon.undated import attach_undated
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +35,11 @@ def run_all(cfg: AppConfig | None = None,
         match_stats = run_matching(con, cfg, progress)
         progress(0.85, "Clustering deals and companies")
         build_stats = build_deals_and_companies(con, cfg)
+        # Undated PitchBook rows matching one deal by company + amount join it -> rebuild.
+        undated = attach_undated(con, cfg)
+        match_stats.update(undated)
+        if undated["undated_attached"]:
+            build_stats = build_deals_and_companies(con, cfg)
         # Rows that may be an un-merged tranche of a merged total deal -> top of the review queue.
         match_stats.update(add_tranche_candidates(con, cfg))
         # Final duplicate scan over the built deals -> undecided pairs flagged "final scan".
